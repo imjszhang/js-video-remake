@@ -3,6 +3,7 @@ import path from 'node:path';
 import { appError } from '../errors.js';
 import { isWithin } from '../schema.js';
 import { runDownloadProcess } from './process.js';
+import { directDownloadTitle } from './title.js';
 
 const OUTPUT_LIMIT = 8 * 1024 * 1024;
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.mkv', '.mov', '.m4v']);
@@ -96,9 +97,13 @@ export const ytDlp = {
             // --no-playlist alone does not reject playlist-only URLs. Inspect one entry
             // without downloading before permitting the download operation.
             const info = await invoke(withProxy([...COMMON_ARGS, '--dump-single-json', '--flat-playlist', '--skip-download', '--', inputUrl], deps.proxy));
+            const serverTitle = info.extractor === 'generic'
+                ? await directDownloadTitle(inputUrl, { proxy: deps.proxy, fetchImpl: deps.fetchImpl,
+                    signal: deps.signal, timeoutMs: Math.min(5000, Math.max(1, deadline - Date.now())) }) : undefined;
+            // Direct file URLs often omit height; retain those formats without lifting known height limits.
             const final = await invoke(withProxy([...COMMON_ARGS, '--no-simulate', '--abort-on-error',
                 '--no-overwrites', '--no-write-info-json', '--no-write-playlist-metafiles',
-                '--format', `bv*[height<=${selected}]+ba/b[height<=${selected}]/bv[height<=${selected}]`,
+                '--format', `bv*[height<=?${selected}]+ba/b[height<=?${selected}]/bv[height<=?${selected}]`,
                 '--merge-output-format', 'mp4', '--remux-video', 'mp4',
                 '--output', path.join(directory, 'video.%(ext)s'),
                 '--print', 'after_move:%(.{filepath,title,webpage_url,channel,uploader,duration})j', '--', inputUrl], deps.proxy));
@@ -113,7 +118,7 @@ export const ytDlp = {
             try { if (final.webpage_url || info.webpage_url) canonicalUrl = httpUrl(final.webpage_url || info.webpage_url); } catch { /* Keep the validated user URL. */ }
             const duration = final.duration ?? info.duration;
             return { file, origin: { provider: 'yt-dlp', url: canonicalUrl,
-                title: cleanText(final.title || info.title), channel: cleanText(final.channel || final.uploader || info.channel || info.uploader),
+                title: serverTitle || cleanText(final.title || info.title), channel: cleanText(final.channel || final.uploader || info.channel || info.uploader),
                 ...(typeof duration === 'number' && Number.isFinite(duration) && duration >= 0 ? { durationSec: duration } : {}),
             } };
         } catch (error) {

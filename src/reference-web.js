@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { appError } from './errors.js';
 import { resolveConfig } from './config.js';
-import { listReferences, importReference } from './references.js';
+import { listReferences, importReference, updateReference, removeReference } from './references.js';
 import { readWebLibrary } from './web-library.js';
 import { scanReferences } from './reference-scan.js';
 import { startProduction } from './start.js';
@@ -10,7 +10,7 @@ import { downloadDoctor, downloadReference } from './downloads/index.js';
 const BODY_LIMIT = 64 * 1024;
 const ROOT = '/api/references';
 const READ_ROUTES = new Set([ROOT, `${ROOT}/download/doctor`, `${ROOT}/jobs`]);
-const WRITE_ROUTES = new Set(['import', 'scan', 'scan/import', 'start', 'download'].map(action => `${ROOT}/${action}`));
+const WRITE_ROUTES = new Set(['import', 'scan', 'scan/import', 'start', 'download', 'update', 'remove'].map(action => `${ROOT}/${action}`));
 
 function json(response, status, body, head = false) {
     if (response.destroyed || response.writableEnded) return;
@@ -86,7 +86,7 @@ function errorStatus(error) {
     if (error.code === 'UNSUPPORTED_MEDIA') return 415;
     if (error.code === 'NOT_FOUND') return 404;
     if (error.code === 'SERVICE_CLOSING') return 503;
-    if (['DOWNLOAD_BUSY', 'ALREADY_EXISTS', 'REFERENCE_CONFLICT'].includes(error.code)) return 409;
+    if (['DOWNLOAD_BUSY', 'ALREADY_EXISTS', 'REFERENCE_CONFLICT', 'REFERENCE_IN_USE'].includes(error.code)) return 409;
     return 400;
 }
 
@@ -187,6 +187,13 @@ export function createReferenceController({ root, deps = {} }) {
                     const selectedConfig = body.assetRoot === undefined ? config
                         : resolveConfig({ workspace: root, assetRoot: text(body.assetRoot, '素材根目录') }, env, root);
                     json(response, 201, await withWrite(() => importReference(selectedConfig, options)));
+                } else if (pathname === `${ROOT}/update`) {
+                    const options = { referenceId: text(body.referenceId, '参考标识'), title: text(body.title, '标题', true),
+                        tags: body.tags, archived: body.archived };
+                    json(response, 200, await withWrite(() => updateReference(config, options)));
+                } else if (pathname === `${ROOT}/remove`) {
+                    const options = { referenceId: text(body.referenceId, '参考标识') };
+                    json(response, 200, await withWrite(() => removeReference(config, options)));
                 } else if (pathname === `${ROOT}/scan`) {
                     json(response, 200, await scanReferences(config, scanOptions(body, false)));
                 } else if (pathname === `${ROOT}/scan/import`) {

@@ -5,7 +5,7 @@ const node = (tag, className, text) => {
     if (text !== undefined) item.textContent = text;
     return item;
 };
-const state = { references: [], loaded: false, query: '', availableOnly: false, scan: null, scanBusy: false,
+const state = { references: [], loaded: false, query: '', archiveFilter: 'active', tagFilter: '', archiveBusy: new Set(), availableOnly: false, scan: null, scanBusy: false,
     selected: new Set(), jobs: [], downloadSubmitting: false, production: null, productionBusy: false, importBusy: false };
 let pollTimer;
 let listRequest = 0;
@@ -116,16 +116,23 @@ function renderReferences() {
     $('#total-count').textContent = String(state.references.length);
     $('#available-count').textContent = String(state.references.filter(item => item.available).length);
     $('#nav-reference-count').textContent = String(state.references.length);
+    const tags = [...new Set(state.references.flatMap(item => item.tags || []))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+    if (state.tagFilter && !tags.includes(state.tagFilter)) state.tagFilter = '';
+    const tagFilter = $('#tag-filter');
+    tagFilter.replaceChildren(new Option('全部标签', ''), ...tags.map(tag => new Option(tag, tag)));
+    tagFilter.value = state.tagFilter;
     const query = state.query.trim().toLowerCase();
     const references = state.references.filter(item => (!state.availableOnly || item.available)
-        && [item.title, item.id, ...(item.productions || [])].join(' ').toLowerCase().includes(query));
-    $('#visible-count').textContent = query || state.availableOnly ? `筛选结果 ${references.length} 条` : '';
+        && (state.archiveFilter === 'all' || Boolean(item.archived) === (state.archiveFilter === 'archived'))
+        && (!state.tagFilter || item.tags?.includes(state.tagFilter))
+        && [item.title, item.id, ...(item.tags || []), ...(item.productions || [])].join(' ').toLowerCase().includes(query));
+    $('#visible-count').textContent = query || state.availableOnly || state.tagFilter || state.archiveFilter !== 'all' ? `筛选结果 ${references.length} 条` : '';
     const list = $('#reference-list');
     list.replaceChildren();
     if (!references.length && state.loaded) {
         const empty = node('div', 'refs-empty');
         empty.append(node('strong', '', state.references.length ? '没有匹配的参考' : '还没有参考视频'),
-            node('p', '', state.references.length ? '试试其他关键词，或取消「仅原片可用」。' : '先添加一个原片，再选择它开始自己的制作。'));
+            node('p', '', state.references.length ? '试试其他关键词、切换归档状态或清除标签筛选。' : '先添加一个原片，再选择它开始自己的制作。'));
         if (!state.references.length) {
             const steps = node('p', 'refs-empty-steps', '添加原片  →  选择参考  →  创建制作'); empty.append(steps);
             const button = node('button', 'refs-button refs-secondary', '添加第一条参考'); button.type = 'button';
@@ -139,9 +146,16 @@ function renderReferences() {
         icon.disabled = !item.videoUrl;
         icon.setAttribute('aria-label', `播放原片：${item.title || item.id}`);
         const fallback = node('span', 'refs-cover-placeholder', '暂无封面'); icon.append(fallback);
-        if (item.posterUrl) {
-            const poster = node('img'); poster.src = `./${item.posterUrl}`; poster.alt = ''; poster.loading = 'lazy';
-            poster.addEventListener('error', () => poster.remove(), { once: true }); icon.append(poster);
+        if (item.posterUrl || item.videoUrl) {
+            const firstFrame = item.videoUrl ? `./${item.videoUrl}/first-frame.jpg` : null;
+            const poster = node('img'); poster.alt = ''; poster.loading = 'lazy';
+            let usingFirstFrame = !item.posterUrl;
+            poster.addEventListener('error', () => {
+                if (!usingFirstFrame && firstFrame) { usingFirstFrame = true; poster.src = firstFrame; }
+                else { poster.remove(); fallback.textContent = '封面暂不可用'; }
+            });
+            poster.src = item.posterUrl ? `./${item.posterUrl}` : firstFrame;
+            icon.append(poster);
         }
         icon.append(node('span', 'refs-cover-play', item.videoUrl ? '▶ 播放原片' : '原片不可播放'));
         if (Number.isFinite(item.durationSec)) icon.append(node('span', 'refs-cover-duration', formatDuration(item.durationSec)));
@@ -153,7 +167,17 @@ function renderReferences() {
         meta.append(node('span', '', providerLabels[item.provider] || item.provider || '本地参考'));
         if (Number.isFinite(item.durationSec)) meta.append(node('span', '', formatDuration(item.durationSec)));
         if (item.status === 'understanding') meta.append(node('span', '', '理解中'));
+        if (item.archived) meta.append(node('span', 'refs-badge', '已归档'));
         content.append(heading, meta);
+        if (item.tags?.length) {
+            const labels = node('div', 'refs-tags');
+            for (const tag of item.tags) {
+                const button = node('button', 'refs-tag', tag); button.type = 'button';
+                button.addEventListener('click', () => { state.tagFilter = tag; renderReferences(); });
+                labels.append(button);
+            }
+            content.append(labels);
+        }
         const productions = node('div', 'refs-card-links'); productions.append(node('span', '', '关联制作'));
         if (!item.productions?.length) productions.append(node('span', '', '尚未创建制作'));
         for (const slug of item.productions || []) { const link = node('a', '', slug); link.href = projectUrl(slug); productions.append(link); }
@@ -168,9 +192,80 @@ function renderReferences() {
         const create = node('button', 'refs-button refs-secondary', '创建制作'); create.type = 'button'; create.disabled = !item.available;
         if (!item.available) create.title = '原片恢复可读后才能创建制作';
         create.addEventListener('click', () => openProduction(item));
-        card.append(icon, content, create); list.append(card);
+        const actions = node('div', 'refs-card-actions');
+        const edit = node('button', 'refs-button refs-secondary', '编辑标题与标签'); edit.type = 'button';
+        edit.addEventListener('click', () => openManage(item, 'update'));
+        const remove = node('button', 'refs-button refs-danger', '移除'); remove.type = 'button';
+        remove.addEventListener('click', () => openManage(item, 'remove'));
+        const archive = node('button', 'refs-button refs-secondary', item.archived ? '恢复' : '归档'); archive.type = 'button';
+        archive.disabled = state.archiveBusy.has(item.id);
+        archive.addEventListener('click', () => { void toggleArchive(item); });
+        actions.append(create, edit, archive, remove);
+        card.append(icon, content, actions); list.append(card);
     }
 }
+async function toggleArchive(item) {
+    if (state.archiveBusy.has(item.id)) return;
+    state.archiveBusy.add(item.id);
+    renderReferences();
+    try {
+        await api('/update', { referenceId: item.id, archived: !item.archived });
+        await loadReferences();
+        notify(item.archived ? '已恢复到未归档清单。' : '已归档，可在「已归档」中查看和恢复，关联制作不受影响。');
+    } catch (error) { notify(error.message, true); }
+    finally { state.archiveBusy.delete(item.id); renderReferences(); }
+}
+let management = null;
+let managementBusy = false;
+let managementTrigger;
+function openManage(item, action) {
+    management = { item, action };
+    managementTrigger = document.activeElement;
+    const removing = action === 'remove';
+    const linked = removing && item.productions?.length;
+    $('#manage-heading').textContent = removing ? '移除参考视频' : '编辑参考信息';
+    $('#manage-description').textContent = linked
+        ? `此参考仍被制作使用，无法移除：${item.productions.join('、')}。可使用归档将其收起。`
+        : removing ? `从清单移除「${item.title || item.id}」？原片和参考资料会保留，可重新添加。` : `参考标识：${item.id}`;
+    $('#manage-title-field').hidden = removing;
+    $('#manage-title').disabled = removing;
+    $('#manage-title').value = item.title || item.id;
+    $('#manage-tags-field').hidden = removing;
+    $('#manage-tags').disabled = removing;
+    $('#manage-tags').value = (item.tags || []).join('，');
+    $('#submit-manage').textContent = removing ? '确认移除' : '保存';
+    $('#submit-manage').disabled = !!linked;
+    setStatus('#manage-status', '');
+    $('#manage-dialog').showModal();
+    $(removing ? '#cancel-manage' : '#manage-title').focus();
+}
+function closeManage() { if (!managementBusy) $('#manage-dialog').close(); }
+$('#close-manage').addEventListener('click', closeManage);
+$('#cancel-manage').addEventListener('click', closeManage);
+$('#manage-dialog').addEventListener('cancel', event => { if (managementBusy) event.preventDefault(); });
+$('#manage-dialog').addEventListener('close', () => {
+    (managementTrigger?.isConnected ? managementTrigger : $('#library-heading')).focus({ preventScroll: true });
+});
+$('#manage-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!management || managementBusy || $('#submit-manage').disabled) return;
+    const { item, action } = management;
+    const controls = [...event.currentTarget.querySelectorAll('input,button')];
+    const disabled = controls.map(control => control.disabled);
+    managementBusy = true;
+    controls.forEach(control => { control.disabled = true; });
+    setStatus('#manage-status', action === 'remove' ? '正在移除…' : '正在保存…');
+    try {
+        await api(`/${action}`, { referenceId: item.id, ...(action === 'update' ? { title: $('#manage-title').value.trim(), tags: $('#manage-tags').value.split(/[,，\n]/).map(tag => tag.trim()).filter(Boolean) } : {}) });
+        await loadReferences();
+        $('#manage-dialog').close();
+        notify(action === 'remove' ? '已从清单移除，原片和参考资料已保留。' : '参考信息已更新。');
+    } catch (error) { setStatus('#manage-status', error.message, true); }
+    finally {
+        managementBusy = false;
+        controls.forEach((control, index) => { control.disabled = disabled[index]; });
+    }
+});
 async function loadReferences() {
     const request = ++listRequest;
     $('#refresh-references').disabled = true;
@@ -388,6 +483,8 @@ $('#download-doctor').addEventListener('click', async event => {
     finally { button.disabled = false; }
 });
 $('#reference-search').addEventListener('input', event => { state.query = event.target.value; renderReferences(); });
+$('#archive-filter').addEventListener('change', event => { state.archiveFilter = event.target.value; renderReferences(); });
+$('#tag-filter').addEventListener('change', event => { state.tagFilter = event.target.value; renderReferences(); });
 $('#available-only').addEventListener('change', event => { state.availableOnly = event.target.checked; renderReferences(); });
 $('#refresh-references').addEventListener('click', () => { notify(''); void loadReferences(); void loadJobs(); });
 window.addEventListener('pagehide', () => { stopped = true; clearTimeout(pollTimer); });

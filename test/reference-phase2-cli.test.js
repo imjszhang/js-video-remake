@@ -83,7 +83,7 @@ test('CLI download registers origin and can immediately start a production using
     assert.equal(result.data.command, 'reference:download');
     assert.equal(result.data.references.length, 1);
     assert.equal(calls.length, 2);
-    assert.ok(calls[1].args.includes('bv*[height<=720]+ba/b[height<=720]/bv[height<=720]'));
+    assert.ok(calls[1].args.includes('bv*[height<=?720]+ba/b[height<=?720]/bv[height<=?720]'));
     const reference = result.data.references[0];
     const detail = await f.run(['get', reference.id]);
     assert.equal(detail.data.source.canonicalUrl, 'https://example.com/watch/demo');

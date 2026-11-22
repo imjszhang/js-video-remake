@@ -14,6 +14,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { pipeline } from 'node:stream/promises';
 import { readWebLibrary } from './web-library.js';
+import { createReferencePoster } from './reference-poster.js';
 import { createReproController } from './repro/web.js';
 import { createReferenceController } from './reference-web.js';
 import { createTemplateController } from './template-web.js';
@@ -181,6 +182,7 @@ function videoEngine(value) {
 
 export function createWebServer({ root = process.cwd(), reproDeps, reproConfig, templateDeps, referenceDeps, agentDeps } = {}) {
     const workspace = path.resolve(root);
+    const referencePoster = createReferencePoster(referenceDeps);
     const reproduction = createReproController({ root: workspace, config: reproConfig, deps: reproDeps, sendAsset: sendMedia });
     let catalogQueue = Promise.resolve();
     const withCatalogWrite = operation => {
@@ -447,6 +449,19 @@ export function createWebServer({ root = process.cwd(), reproDeps, reproConfig, 
                 const output = await fs.readFile(path.join(workspace, 'web', staticFile[0]));
                 response.writeHead(200, { 'Content-Type': staticFile[1], 'Content-Length': output.length, 'Cache-Control': 'no-cache' });
                 return response.end(head ? undefined : output);
+            }
+            const posterMatch = /^\/media\/([a-f0-9]{32})\/first-frame.jpg$/.exec(url.pathname);
+            if (posterMatch) {
+                const { media, referenceMedia } = await readWebLibrary(workspace);
+                const asset = media.get(posterMatch[1]);
+                if (asset && referenceMedia.some(item => item.url === `media/${posterMatch[1]}`)) {
+                    try {
+                        const output = await referencePoster(asset);
+                        response.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': output.length,
+                            'Cache-Control': 'no-store' });
+                        return response.end(head ? undefined : output);
+                    } catch { return json(response, 404, { error: '暂时无法生成原片封面。' }, head); }
+                }
             }
             const match = /^\/media\/([a-f0-9]{32})$/.exec(url.pathname);
             if (match) {

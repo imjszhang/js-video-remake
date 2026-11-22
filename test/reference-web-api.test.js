@@ -6,6 +6,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { once } from 'node:events';
 import { createReferenceController } from '../src/reference-web.js';
+import { readWebLibrary } from '../src/web-library.js';
 
 async function fixture(t, deps = {}) {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'remake-reference-api-'));
@@ -225,4 +226,103 @@ test('download history retains only the latest twenty completed jobs', async t =
     assert.equal(list.data.jobs[0].id, ids.at(-1));
     assert.equal((await f.request(`/jobs/${ids[0]}`)).status, 404);
     await assert.rejects(fs.access(path.join(f.root, 'catalog.json')), { code: 'ENOENT' });
+});
+
+test('reference management edits titles, removes only registration and permits reimport', async t => {
+    const f = await fixture(t);
+    const file = await f.write('original.mp4');
+    const imported = await f.post('/import', { file, title: '原标题' });
+    const reference = imported.data.references[0];
+    const sourceFile = path.join(f.root, reference.dir, 'SOURCE.json');
+    const sourceBefore = await fs.readFile(sourceFile, 'utf8');
+    assert.equal((await f.post('/update', { referenceId: reference.id, title: ' 新标题 ' })).status, 200);
+    assert.equal((await f.request()).data.references[0].title, '新标题');
+    assert.equal((await f.post('/update', { referenceId: reference.id, title: ' ' })).status, 400);
+    assert.equal((await f.post('/update', { referenceId: reference.id, title: '字'.repeat(501) })).status, 400);
+    assert.equal((await f.post('/remove', { referenceId: reference.id })).status, 200);
+    assert.deepEqual((await f.request()).data.references, []);
+    assert.equal(await fs.readFile(file, 'utf8'), 'fixture-video');
+    assert.equal(await fs.readFile(sourceFile, 'utf8'), sourceBefore);
+    assert.equal((await f.post('/remove', { referenceId: reference.id })).status, 404);
+    assert.equal((await f.post('/import', { file })).status, 201);
+    assert.equal((await f.request()).data.references.length, 1);
+});
+
+test('reference management protects linked productions and works with missing originals', async t => {
+    const f = await fixture(t);
+    const file = await f.write('original.mp4');
+    const reference = (await f.post('/import', { file })).data.references[0];
+    assert.equal((await f.post('/start', { referenceId: reference.id, slug: 'linked-demo' })).status, 201);
+    const before = await fs.readFile(path.join(f.root, 'catalog.json'), 'utf8');
+    const result = await f.post('/remove', { referenceId: reference.id });
+    assert.equal(result.status, 409);
+    assert.equal(result.data.code, 'REFERENCE_IN_USE');
+    assert.match(result.data.error, /linked-demo/);
+    assert.equal(await fs.readFile(path.join(f.root, 'catalog.json'), 'utf8'), before);
+    await fs.unlink(file);
+    assert.equal((await f.post('/update', { referenceId: reference.id, title: '待恢复' })).status, 200);
+    const listed = (await f.request()).data.references[0];
+    assert.equal(listed.title, '待恢复');
+    assert.equal(listed.available, false);
+    await fs.writeFile(file, 'fixture-video');
+    const library = await readWebLibrary(f.root, { env: {} });
+    assert.equal(library.referenceMedia[0].title, '待恢复');
+});
+
+test('reference management rejects unsafe requests and never initializes missing records', async t => {
+    const f = await fixture(t);
+    for (const route of ['/update', '/remove']) {
+        const body = { referenceId: 'missing', title: '标题' };
+        assert.equal((await f.request(route)).status, 405);
+        assert.equal((await f.post(route, body, { 'X-Remake-Action': '' })).status, 403);
+        assert.equal((await f.post(route, body, { Origin: 'https://example.com' })).status, 403);
+        assert.equal((await f.post(route, body)).status, 404);
+        assert.equal((await f.post(route, { title: '标题' })).status, 400);
+    }
+    await assert.rejects(fs.access(path.join(f.root, 'catalog.json')), { code: 'ENOENT' });
+});
+
+test('linked references can be archived, tagged and restored without changing project playback', async t => {
+    const f = await fixture(t);
+    const file = await f.write('original.mp4');
+    const reference = (await f.post('/import', { file })).data.references[0];
+    await f.post('/start', { referenceId: reference.id, slug: 'tagged-project' });
+    const before = JSON.parse(await fs.readFile(path.join(f.root, 'catalog.json'), 'utf8'));
+    const sourceFile = path.join(f.root, reference.dir, 'SOURCE.json');
+    const sourceBefore = await fs.readFile(sourceFile, 'utf8');
+    assert.equal((await f.post('/update', { referenceId: reference.id, archived: true, tags: [' 产品 ', '镜头', '产品'] })).status, 200);
+    let listed = (await f.request()).data.references[0];
+    assert.equal(listed.archived, true);
+    assert.deepEqual(listed.tags, ['产品', '镜头']);
+    assert.deepEqual(listed.productions, ['tagged-project']);
+    assert.ok(listed.videoUrl);
+    const library = await readWebLibrary(f.root, { env: {} });
+    assert.ok(library.referenceMedia[0].url);
+    const after = JSON.parse(await fs.readFile(path.join(f.root, 'catalog.json'), 'utf8'));
+    assert.deepEqual(after.productions, before.productions);
+    assert.equal(await fs.readFile(sourceFile, 'utf8'), sourceBefore);
+    assert.equal((await f.post('/remove', { referenceId: reference.id })).status, 409);
+    await f.post('/import', { file });
+    listed = (await f.request()).data.references[0];
+    assert.equal(listed.archived, true);
+    assert.deepEqual(listed.tags, ['产品', '镜头']);
+    assert.equal((await f.post('/update', { referenceId: reference.id, archived: false })).status, 200);
+    listed = (await f.request()).data.references[0];
+    assert.equal(listed.archived, false);
+    assert.deepEqual(listed.tags, ['产品', '镜头']);
+    await f.post('/update', { referenceId: reference.id, tags: [] });
+    assert.deepEqual((await f.request()).data.references[0].tags, []);
+});
+
+test('invalid reference tags and archive updates leave catalog unchanged', async t => {
+    const f = await fixture(t);
+    const file = await f.write('original.mp4');
+    const reference = (await f.post('/import', { file })).data.references[0];
+    const before = await fs.readFile(path.join(f.root, 'catalog.json'), 'utf8');
+    for (const patch of [{}, { archived: 'true' }, { archived: null }, { tags: '标签' }, { tags: null },
+        { tags: [''] }, { tags: [7] }, { tags: ['字'.repeat(31)] }, { tags: Array(21).fill('标签') },
+        { tags: ['标签,另一个'] }, { tags: ['标签\n另一个'] }, { title: '有效', tags: ['\0'] }]) {
+        assert.equal((await f.post('/update', { referenceId: reference.id, ...patch })).status, 400);
+        assert.equal(await fs.readFile(path.join(f.root, 'catalog.json'), 'utf8'), before);
+    }
 });

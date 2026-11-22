@@ -49,7 +49,7 @@ test('download uses isolated yt-dlp options and imports its result into the loca
     }
     assert.ok(deps.calls[0].args.includes('--skip-download'));
     const args = deps.calls[1].args;
-    assert.equal(args[args.indexOf('--format') + 1], 'bv*[height<=720]+ba/b[height<=720]/bv[height<=720]');
+    assert.equal(args[args.indexOf('--format') + 1], 'bv*[height<=?720]+ba/b[height<=?720]/bv[height<=?720]');
     assert.equal(args[args.indexOf('--output') + 1], path.join(deps.calls[1].options.cwd, 'video.%(ext)s'));
     assert.ok(args.includes('--no-simulate'));
     assert.equal(deps.calls[0].args.includes('--proxy'), false);
@@ -252,4 +252,17 @@ test('unconfirmed termination is bounded and preserves partial files instead of 
     }), error => error.code === 'DOWNLOAD_STOP_UNCONFIRMED' && error.data.retained && error.data.directory === directory);
     assert.equal(await fs.readFile(path.join(directory, 'video.part'), 'utf8'), 'partial');
     await assert.rejects(fs.access(config.catalogPath), { code: 'ENOENT' });
+});
+
+
+test('generic direct download registers the server filename as its title', async t => {
+    const config = await fixture(t);
+    const deps = downloader(config, { preflight: { extractor: 'generic', title: 'download' }, output: { title: 'download' } });
+    deps.fetchImpl = async (url, options) => {
+        assert.equal(url, 'https://example.com/download');
+        assert.equal(options.method, 'HEAD');
+        return new Response(null, { headers: { 'content-disposition': "attachment; filename=fallback.mp4; filename*=UTF-8''%E4%B8%AD%E6%96%87.mp4" } });
+    };
+    await downloadReference(config, { url: 'https://example.com/download' }, deps);
+    assert.equal((await listReferences(config)).references[0].title, '中文');
 });

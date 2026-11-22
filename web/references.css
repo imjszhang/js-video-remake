@@ -139,3 +139,14 @@
 .refs-preview-dialog h2 { font-size: 17px; overflow-wrap: anywhere; }
 #reference-player { display: block; width: 100%; max-height: 70dvh; background: #080b09; border-radius: 8px; }
 @media (max-width: 580px) { .refs-list { gap: 16px; } .refs-preview-dialog { padding: 16px; } }
+
+.refs-card-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 18px 18px; }
+.refs-card-actions .refs-button { padding: 8px 12px; }
+.refs-danger { color: #efb199; background: #35251f; border-color: #705246; }
+.refs-danger:not(:disabled):hover { background: #4b3027; }
+
+.refs-library-toolbar { flex-wrap: wrap; }
+.refs-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.refs-tag { font-size: 11px; color: #c8dbb8; background: #2d3928; border: 1px solid #4c6041; padding: 4px 8px; border-radius: 5px; overflow-wrap: anywhere; }
+#tag-filter { max-width: 180px; }
+#manage-tags-help { grid-column: 1 / -1; line-height: 1.6; }

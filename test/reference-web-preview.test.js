@@ -8,7 +8,12 @@ import { createWebServer } from '../src/web-server.js';
 
 test('standalone reference exposes poster and range playback, and removing registration revokes access', async t => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'reference-preview-'));
-    const server = createWebServer({ root, referenceDeps: { env: {} } });
+    let extractionCalls = 0;
+    const jpeg = Buffer.from([255, 216, 255, 217]);
+    const server = createWebServer({ root, referenceDeps: { env: {}, runFfmpeg: async () => {
+        extractionCalls += 1;
+        return { stdout: jpeg };
+    } } });
     server.listen(0, '127.0.0.1'); await once(server, 'listening');
     t.after(async () => {
         await server.shutdownTasks(); server.closeAllConnections();
@@ -30,11 +35,21 @@ test('standalone reference exposes poster and range playback, and removing regis
     assert.deepEqual(item.productions, []);
     assert.match(item.videoUrl, /^media\/[a-f0-9]{32}$/);
     assert.equal(await (await fetch(base + item.posterUrl)).text(), 'test-poster');
+    assert.equal(extractionCalls, 0);
+    const firstFrameUrl = base + item.videoUrl + '/first-frame.jpg';
+    const frame = await fetch(firstFrameUrl);
+    assert.equal(frame.status, 200);
+    assert.equal(frame.headers.get('content-type'), 'image/jpeg');
+    assert.deepEqual(Buffer.from(await frame.arrayBuffer()), jpeg);
+    assert.equal((await fetch(firstFrameUrl, { method: 'HEAD' })).status, 200);
+    assert.equal(extractionCalls, 1);
     const range = await fetch(base + item.videoUrl, { headers: { Range: 'bytes=0-3' } });
     assert.equal(range.status, 206); assert.equal(await range.text(), 'test');
     assert.equal((await fetch(base + item.videoUrl, { method: 'HEAD' })).status, 200);
     assert.equal((await fetch(base + 'private.mp4')).status, 404);
     await fs.writeFile(path.join(root, 'catalog.json'), JSON.stringify({ productions: [], references: [] }));
     assert.equal((await fetch(base + item.videoUrl)).status, 404);
+    assert.equal((await fetch(firstFrameUrl)).status, 404);
+    assert.equal(extractionCalls, 1);
     assert.equal((await fetch(base + item.posterUrl)).status, 404);
 });

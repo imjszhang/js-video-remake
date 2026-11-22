@@ -4,6 +4,16 @@
 
 ## 未发布
 
+- 直链下载自动使用服务器返回的文件名作为参考标题，支持中文 filename* 并去掉视频扩展名，避免统一显示为 download；未提供文件名时保留原有标题回退。
+
+- 修复参考视频下载将分辨率未知的 MP4 直链误判为无可用格式的问题；未知分辨率保留原始画质，已知分辨率继续按所选上限筛选。
+
+- 参考视频没有封面或封面失效时，自动提取原片第一帧作为封面，按需加载并缓存；已有封面优先，原片保持只读。
+
+- 参考视频支持归档、恢复和标签管理，默认展示未归档参考，可按归档状态、标签筛选和搜索。已关联制作的参考也可归档，项目绑定与原片播放不受影响。
+
+- 参考视频工作台新增标题编辑和移除确认。移除只取消登记，保留原片及参考资料；仍被制作使用的参考会阻止移除并显示关联制作。
+
 - film 复刻工程可以收成模板。`video:template` 保留 film 渲染器，口播和音乐在成片外换成整条音轨；模板工作台可以检查、预览、合成和打包。用 Agent 改造画面仍只适用于 HyperFrames 模板。
 - 制作工作台的 Agent 监视窗口可以选择这一轮新建代码视频包的引擎。HyperFrames 为默认；选 film 时，任务会要求 `video:new --engine film`。已经建好的包保持原来的引擎。命令行对应 `agent:run --engine hyperframes|film`。film 包在「收成模板」里会标明引擎。
 - 新增 film 视频引擎。`video:new --engine film` 建立的代码视频包自带渲染器，不依赖 HyperFrames，只需要 Node.js、FFmpeg 和一个本机 Chrome；每一帧必须是影片时间的纯函数，`video:check` 会拒绝时钟、定时器和无种子随机数。`video:render`、`video:studio`、`timeline` 和 `video:pack` 按包内 `video.json` 的 `engine` 分发，film 包可以打成 `.video` 模板。复刻规格的 `engine` 字段为 `film` 时，复刻工程同样用这套渲染器，渲染记录的 provider 为 `local-film`。托管渲染和阶段预览运行本机 `resources/film-runtime/` 里的检查器和渲染器，不运行工程自带的那份；工程的 `runtime/` 与本机不一致时拒绝渲染。渲染时页面发出的外部网络请求会被拦截并让渲染失败。`video:check` 与包内 `npm run check` 一致，含确定性抽帧。film 包可以用 `video:template` 收成模板：口播和音乐在渲染后用 ffmpeg 换成整条音轨，`runtime/` 和 `tools/render.mjs` 保持原样。模板工作台可以检查、预览、合成和打包；暂不能用 Agent 改造画面。

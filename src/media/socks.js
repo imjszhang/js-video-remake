@@ -94,7 +94,7 @@ function httpReader(reader) {
     return { pull, line };
 }
 
-async function readHttp(reader) {
+async function readHttp(reader, method) {
     const source = httpReader(reader);
     const statusLine = (await source.line()).toString('latin1');
     const status = Number(/^HTTP\/\d(?:\.\d)? (\d{3})/.exec(statusLine)?.[1]);
@@ -105,6 +105,7 @@ async function readHttp(reader) {
         const index = text.indexOf(':');
         if (index > 0) headers.append(text.slice(0, index).trim(), text.slice(index + 1).trim());
     }
+    if (method === 'HEAD' || [204, 205, 304].includes(status)) return new Response(null, { status, headers });
     let body;
     if ((headers.get('transfer-encoding') || '').toLowerCase().includes('chunked')) {
         const parts = [];
@@ -199,7 +200,7 @@ async function exchange(stream, reader, target, init, { absolute = false } = {})
     head += '\r\n';
     await writeAll(stream, head);
     if (body.length) await writeAll(stream, body);
-    return readHttp(reader);
+    return readHttp(reader, request.method);
 }
 
 function secureStream(socket, hostname, signal, tlsOptions) {

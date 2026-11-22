@@ -56,11 +56,11 @@ async function readableVideo(file) {
 export async function listReferences(config) {
     const catalog = await readReferenceCatalog(config);
     const references = await Promise.all(catalog.references.map(async (reference) => {
-        const item = { ...reference, title: reference.id, available: false,
+        const item = { ...reference, title: reference.title || reference.id, available: false,
             productions: catalog.productions.filter(production => production.referenceIds?.includes(reference.id)).map(production => production.slug) };
         try {
             const source = await readReferenceSource(config, reference);
-            item.title = source.title || reference.id;
+            item.title = reference.title || source.title || reference.id;
             item.videoPath = source.videoPath;
             item.provider = source.provider?.kind || 'local';
             item.canonicalUrl = source.canonicalUrl || '';
@@ -238,4 +238,42 @@ async function persistReferences(config, prepared) {
     }
     if (prepared.length) await writeCatalog(config.catalogPath, catalog);
     return { command: 'reference:import', references, count: references.length };
+}
+
+// Management changes only the catalog; original files and reference snapshots stay intact.
+export async function updateReference(config, { referenceId, title, tags, archived }) {
+    if (title === undefined && tags === undefined && archived === undefined) {
+        throw appError('INVALID_INPUT', '请提供要更新的标题、标签或归档状态。');
+    }
+    if (archived !== undefined && typeof archived !== 'boolean') {
+        throw appError('INVALID_INPUT', '归档状态必须是布尔值。');
+    }
+    if (tags !== undefined && (!Array.isArray(tags) || tags.length > 20
+        || tags.some(tag => typeof tag !== 'string' || !tag.trim() || tag.trim().length > 30 || /[,，\n\r\0]/.test(tag)))) {
+        throw appError('INVALID_INPUT', '最多添加 20 个标签，每个标签为 1 到 30 个字符，不能包含逗号或换行。');
+    }
+    if (title !== undefined && (typeof title !== 'string' || !title.trim() || title.trim().length > 500 || title.includes('\0'))) {
+        throw appError('INVALID_INPUT', '标题需要 1 到 500 个字符。');
+    }
+    const catalog = await readReferenceCatalog(config);
+    const reference = catalog.references.find(item => item.id === referenceId);
+    if (!reference) throw appError('NOT_FOUND', '参考视频不存在，请刷新清单。');
+    if (title !== undefined) reference.title = title.trim();
+    if (tags !== undefined) reference.tags = [...new Set(tags.map(tag => tag.trim()))];
+    if (archived !== undefined) reference.archived = archived;
+    await writeCatalog(config.catalogPath, catalog);
+    return { reference };
+}
+
+export async function removeReference(config, { referenceId }) {
+    const catalog = await readReferenceCatalog(config);
+    const reference = catalog.references.find(item => item.id === referenceId);
+    if (!reference) throw appError('NOT_FOUND', '参考视频不存在，请刷新清单。');
+    const productions = catalog.productions.filter(item => item.referenceIds?.includes(referenceId)).map(item => item.slug);
+    if (productions.length) {
+        throw appError('REFERENCE_IN_USE', `此参考仍被制作使用，无法移除：${productions.join('、')}。`);
+    }
+    catalog.references = catalog.references.filter(item => item.id !== referenceId);
+    await writeCatalog(config.catalogPath, catalog);
+    return { referenceId, removed: true };
 }

@@ -92,7 +92,7 @@ export async function readWebLibrary(workspace, { env = process.env } = {}) {
         try {
             const base = path.join(root, 'references', reference.id);
             const source = await jsonIn(base, 'SOURCE.json');
-            references.set(reference.id, source);
+            references.set(reference.id, { ...source, title: reference.title || source.title });
             // Explicit file imports authorize this one file, never a SOURCE-provided directory.
             if (typeof reference.localFile === 'string' && path.isAbsolute(reference.localFile)) {
                 localFiles.set(reference.id, { video: reference.localFile, thumbnail: reference.localThumb });
