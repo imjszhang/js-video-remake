@@ -8,7 +8,7 @@
 
 [快速开始](#快速开始) · [制作流程](#选择你的制作流程) · [文档](#命令与详细文档) · [反馈问题](https://github.com/imjszhang/js-video-remake/issues)
 
-[![Version](https://img.shields.io/badge/version-0.3.1-blue)](https://github.com/imjszhang/js-video-remake/releases/tag/v0.3.1)
+[![Version](https://img.shields.io/badge/version-0.4.0-blue)](https://github.com/imjszhang/js-video-remake/releases/tag/v0.4.0)
 
 ![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A5%2022.15-339933?logo=nodedotjs&logoColor=white)
 ![HyperFrames](https://img.shields.io/badge/HyperFrames-0.8.191-6366f1)
@@ -21,7 +21,7 @@
 
 提供网页界面和命令行。视频在本机渲染，模型和素材服务按需接入。
 
-> **当前版本：0.3.1 · 正式发布。** 核心流程仍在迭代，接口、模板格式和配置可能调整。使用前请备份本地制作数据。查看[更新记录](CHANGELOG.md)与[版本约定](docs/versioning.md)。
+> **当前版本：0.4.0 · 测试版（Pre-release）。** 核心流程仍在迭代，接口、模板格式和配置可能调整。使用前请备份本地制作数据。查看[更新记录](CHANGELOG.md)与[版本约定](docs/versioning.md)。
 
 ## 为什么用 video-remake
 
@@ -38,7 +38,9 @@
 | 用现成模板做自己的视频 | 导入 `.video`，填写个人信息、替换人物录像、口播、配乐和文字，预览后合成 MP4 |
 | 用自然语言修改模板 | 让已配置的 Agent 修改场景、布局、风格和动画，检查结果并生成静态预览，支持继续迭代 |
 | 编辑字幕和准备口播 | 逐句编辑中英字幕；上传录音，或按字幕时间窗生成口播。系统音色用 macOS；克隆音色用已配置的 qwen-tts |
-| 管理参考视频 | 导入本地视频或清单、扫描文件夹、从链接下载，查看原片可用状态及关联制作 |
+| 管理参考视频 | 导入本地视频或清单、扫描文件夹、从链接下载，查看原片可用状态、抽帧（`reference:look`）与配乐分析（`reference:listen`） |
+| 纯代码配乐与音画同源 | 基于参考配乐的节拍/调性/段落蓝图，生成原创 `soundtrack.json` 并离线合成 `soundtrack.wav`（支持口播自动闪避），与 `film` 引擎和 `.video` 模板共享节拍表 |
+| 分镜进度与并行出素材 | 项目页「分镜看板」实时统计已复刻秒数，三联对比原片帧/首帧/片段，支持多路并发出图与单卡 GPU 排队出片（断点续做，脱离 Agent 会话） |
 | 复刻、审阅和交付 | 建立制作工程，准备素材，渲染版本；网页同步对比原片，也可导出竖屏对比视频和正式成片 |
 | 分享可复用模板 | 导出 `.video`，接收者可独立解压、填写素材并合成，无需安装本工作台 |
 | 研究自动复刻方法 | 在高级「AI 复刻实验」中提炼方法配方，让执行模型生成工程，再进行技术检查与评审 |
@@ -141,6 +143,7 @@ node cli/remake.js list
 | [.video 模板](docs/video-template.md) | 导入、填写素材、字幕编辑、Agent 改造、独立使用与打包格式 |
 | [字幕口播](docs/template-speech.md) | 系统音色或 qwen-tts、字幕时间窗、口播生成与限制 |
 | [本地参考清单](docs/local-references.md) | 本地导入、批量清单、扫描、链接下载、原片抽帧及可选网关 |
+| [参考配乐分析与纯代码配乐](docs/soundtrack.md) | `reference:listen` 配乐分析、`soundtrack:design`/`render` 纯代码合成、音画同源与口播闪避 |
 | [制作工程、渲染与交付](docs/production-workflow.md) | 代码视频包、素材接入、检查、版本冻结、对比片与目录结构 |
 | [素材生成](docs/media-providers.md) | 出图、出片、转写的配置、能力、验证状态和素材落地 |
 | [Agent 执行](docs/agent-runtime.md) | Agent 配置、任务上下文、执行权限、状态与日志 |

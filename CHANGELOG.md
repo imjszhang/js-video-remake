@@ -4,28 +4,37 @@
 
 ## 未发布
 
-- 直链下载自动使用服务器返回的文件名作为参考标题，支持中文 filename* 并去掉视频扩展名，避免统一显示为 download；未提供文件名时保留原有标题回退。
+## 0.4.0 — 2026-12-02
 
-- 修复参考视频下载将分辨率未知的 MP4 直链误判为无可用格式的问题；未知分辨率保留原始画质，已知分辨率继续按所选上限筛选。
+本项目仍处于 `0.x` 测试阶段，本次作为测试版本（Pre-release）发布，接口、模板格式和配置尚不承诺稳定兼容。
 
-- 参考视频没有封面或封面失效时，自动提取原片第一帧作为封面，按需加载并缓存；已有封面优先，原片保持只读。
+### 主要变化
 
-- 参考视频支持归档、恢复和标签管理，默认展示未归档参考，可按归档状态、标签筛选和搜索。已关联制作的参考也可归档，项目绑定与原片播放不受影响。
+- **参考配乐分析与纯代码配乐全链路**：
+  - 新增 `reference:listen <参考ID>`，只读分析原片 BPM、节拍与小节重拍、分频鼓点、调性与和弦级数、段落能量与 Drop 卡点，输出 `listen/{audio.json,summary.md,qa.svg}`（默认零依赖 Node+FFmpeg DSP，支持可选 `python` Demucs+librosa 后端，`agent:run` 自动载入 `listen/summary.md`）。
+  - 新增 `soundtrack:design <slug>` 与 `soundtrack:render <slug>`，基于分析蓝图确定性生成原创 `soundtrack.json` 并同步 `film.json` 节拍表；内置 48 kHz 立体声多轨 DSP 合成器（可选 MIDI+FluidSynth 渲染）并经 FFmpeg 完成 `-14 LUFS` 母带及 `--voice` 侧链闪避混音。
+  - `film` 运行时升级至 `0.4.0`，新增 `loadSoundtrack()`/`audioAt()` 音画同源采样与自动封装 `assets/soundtrack.wav`；`video:template` 收成的 film 模板在同时填写口播和音乐时升级为中频让位 EQ + `sidechaincompress` 自动闪避混音。
+  - 网页工作台同步新增参考视频页配乐分析弹窗（内嵌 `qa.svg`）及项目页「配乐工坊」工作区（可视化调参、随机换种子合成、试听与实时段落脉冲跟踪）。
+- **分镜看板与双通道素材队列**：
+  - 项目页新增「分镜看板」工作区，当制作包含 `shots.json` 时自动聚合 `pipeline-state.json`、`assets/ledger.json` 与参考抽帧，支持三联对比卡片、锚点冻结、单镜提示词编辑、批量审阅以及多路并发出图与单卡 GPU 串行出片（断点接管与 `uncertain` 停机保护）。
+  - `media:land` 增加跨进程文件锁与随机原子临时文件名；`src/media/mcp-hub.js` 新增可复用的 `createHubClient`。
+- **film 视频引擎与模板体系**：
+  - 新增独立 `film` 视频引擎（`video:new --engine film`），脱离 HyperFrames 通过本机 Chrome 与 FFmpeg 渲染，并支持通过 `video:template` 收成模板及打包。
+  - 制作工作台 Agent 监视窗口支持选择新建包引擎，分开选择执行器、Provider 与模型。
+- **参考管理、下载与 Agent 流程改进**：
+  - 支持直链下载自动提取文件名标题、未知分辨率 MP4 直链保留原始画质、无封面原片自动提取第一帧缓存、参考归档/标签与移除确认。
+  - 完善 `agent:run --reference --as` 先建项绑定、`--continue` 断点续接、分任务代理与 Hub 文件传输走项目代理。
 
-- 参考视频工作台新增标题编辑和移除确认。移除只取消登记，保留原片及参考资料；仍被制作使用的参考会阻止移除并显示关联制作。
+### 迁移与限制
 
-- film 复刻工程可以收成模板。`video:template` 保留 film 渲染器，口播和音乐在成片外换成整条音轨；模板工作台可以检查、预览、合成和打包。用 Agent 改造画面仍只适用于 HyperFrames 模板。
-- 制作工作台的 Agent 监视窗口可以选择这一轮新建代码视频包的引擎。HyperFrames 为默认；选 film 时，任务会要求 `video:new --engine film`。已经建好的包保持原来的引擎。命令行对应 `agent:run --engine hyperframes|film`。film 包在「收成模板」里会标明引擎。
-- 新增 film 视频引擎。`video:new --engine film` 建立的代码视频包自带渲染器，不依赖 HyperFrames，只需要 Node.js、FFmpeg 和一个本机 Chrome；每一帧必须是影片时间的纯函数，`video:check` 会拒绝时钟、定时器和无种子随机数。`video:render`、`video:studio`、`timeline` 和 `video:pack` 按包内 `video.json` 的 `engine` 分发，film 包可以打成 `.video` 模板。复刻规格的 `engine` 字段为 `film` 时，复刻工程同样用这套渲染器，渲染记录的 provider 为 `local-film`。托管渲染和阶段预览运行本机 `resources/film-runtime/` 里的检查器和渲染器，不运行工程自带的那份；工程的 `runtime/` 与本机不一致时拒绝渲染。渲染时页面发出的外部网络请求会被拦截并让渲染失败。`video:check` 与包内 `npm run check` 一致，含确定性抽帧。film 包可以用 `video:template` 收成模板：口播和音乐在渲染后用 ffmpeg 换成整条音轨，`runtime/` 和 `tools/render.mjs` 保持原样。模板工作台可以检查、预览、合成和打包；暂不能用 Agent 改造画面。
-- 制作工作台的项目页增加 Agent 监视窗口。运行中会滚动显示最近的命令和说明。执行器、Provider 和模型分开选择。选中 Provider 后会自动读取该账号或服务的可选模型并放进下拉框，没有列出的仍可填写自定义模型 ID。「新开一轮」只按输入框里的话另做一轮；「接着上次改」留在同一次运行上，留空则从停下的地方继续。运行中也可以停止。
-- `agent:run --reference <参考 ID> --as <制作名>` 会在模型开始前建立并绑定制作，工作台立刻能看到这个项目。运行期间把状态、对标参考、任务摘要和已建立的代码视频包写进该制作。`agent:plan` 只预览，不创建目录。
-- 中止、到时限或失败后，用 `agent:run --continue RUN_ID` 从项目里已有文件接着做。结果已经在项目里时，加上 `--instruction` 按新要求继续优化，不另开项目。
-- `agent:run` 与 `agent:plan` 会授权本次任务使用项目当前配置的出图、出片、转写和语音 provider，并写明各自的调用入口。密钥仍由项目命令或已加载的 `comfy-hub` 读取，不进入提示。用户任务明确禁止生成时，该禁止优先。
-- 每个素材任务可以用 `media.<任务>.proxy` 选择自己的 `socks5`、`http` 或 `https` 代理，也可以设为 `direct`。未设置时仍用顶层 `proxy`。Codex 订阅出图优先使用出图任务的 HTTP 代理。
-- Hub 文件上传和下载改为使用出片任务的代理，避免在只能经 SOCKS 到达 Hub 时直连失败。参考视频下载同样带上项目顶层代理。
-- 配置了 `proxy` 时，`agent:doctor` 和 `agent:run` 经该 SOCKS 代理访问非本机 `comfy-hub`。执行进程连接本机转发端口，不再因运行时的直连要求而超时。Codex 订阅的模型请求和内置出图使用其本机配置中的 HTTP 代理，并写回被运行时移除的 shell 代理变量；启动时信任当前工作区，否则未受信任状态会禁用本次注入的 MCP。
-- `agent:run --continue RUN_ID` 从已结束的运行接着做：沿用上次任务和制作，读取磁盘上已有文件，不要求一次跑完。带 `--production` 的运行会把进度写进该制作，工作台项目页能看到状态、最近说明和已建立的代码视频包。
-- 还没有成片的复刻项目也会在项目页放绑定的对标原片，方便先对照再等成片登记。
+- 更新后运行 `npm ci`，按锁文件安装依赖；保持 `private: true`，不发布到 npm。
+- 已有制作、冻结代码视频包与历史模板无需批量迁移；`film` 运行时升级至 `0.4.0`，托管渲染会校验工程内 `runtime/` 与本机一致。
+- 新克隆不含本地制作、原片、配置或密钥；外部生成服务、Python Demucs 及 FluidSynth 路径在回归测试中使用模拟实现，未在发布前执行全量真实远端或外置音频工具覆盖测试。
+
+### 验证
+
+- 完整 `npm test`：818 项，816 通过、0 失败、2 跳过。
+- `git diff --check` 通过。
 
 ## 0.3.1 — 2026-11-15
 
