@@ -112,7 +112,7 @@ html = html.replace(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi, (whole, attribute
 drain();
 
 const embed = {};
-for (const relative of ['film.json', 'inputs/values.json']) if (exists(relative)) embed[relative] = readJson(relative);
+for (const relative of ['film.json', 'soundtrack.json', 'inputs/values.json']) if (exists(relative)) embed[relative] = readJson(relative);
 const imports = {};
 for (const [key, module] of modules) imports[key] = `data:${module.mime};base64,${Buffer.from(module.source).toString('base64')}`;
 const safe = (value) => JSON.stringify(value).replace(/</g, '\\u003c');

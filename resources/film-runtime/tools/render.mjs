@@ -223,6 +223,7 @@ async function main() {
             const file = path.resolve(ROOT, output);
             fs.mkdirSync(path.dirname(file), { recursive: true });
             let audio = null;
+            let tempAudio = false;
             if (info.hasAudio && !flag('no-audio')) {
                 const result = await devtools.send('Runtime.evaluate', {
                     expression: 'window.__film.exportWav()', awaitPromise: true, returnByValue: true,
@@ -230,7 +231,17 @@ async function main() {
                 if (result.exceptionDetails) throw new Error(`exportWav 失败: ${JSON.stringify(result.exceptionDetails).slice(0, 400)}`);
                 if (result.result?.value) {
                     audio = `${file}.wav`;
+                    tempAudio = true;
                     fs.writeFileSync(audio, Buffer.from(result.result.value, 'base64'));
+                }
+            }
+            if (!audio && !flag('no-audio')) {
+                const candidateRel = typeof declared.soundtrack?.wav === 'string' && declared.soundtrack.wav
+                    ? declared.soundtrack.wav
+                    : 'assets/soundtrack.wav';
+                const candidate = path.resolve(ROOT, candidateRel);
+                if (candidate.startsWith(`${ROOT}${path.sep}`) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+                    audio = candidate;
                 }
             }
             const args = ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(info.fps), '-i', 'pipe:0'];
@@ -252,7 +263,7 @@ async function main() {
             }
             encoder.stdin.end();
             await encoded;
-            if (audio) fs.rmSync(audio, { force: true });
+            if (tempAudio && audio) fs.rmSync(audio, { force: true });
             if (external.length) throw new Error(`页面请求了外部网络，已拦截: ${external.slice(0, 3).join(', ')}`);
             console.log(JSON.stringify({ ok: true, output, frames: frames.length, seconds: +((Date.now() - started) / 1000).toFixed(1) }));
         } finally { await devtools.send('Target.closeTarget', { targetId }).catch(() => {}); }

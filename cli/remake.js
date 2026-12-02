@@ -11,6 +11,8 @@ import { scanReferences } from '../src/reference-scan.js';
 import { downloadReference, downloadDoctor } from '../src/downloads/index.js';
 import { importReference, listReferences } from '../src/references.js';
 import { lookReference } from '../src/reference-look.js';
+import { listenReference } from '../src/reference-listen.js';
+import { designSoundtrack, renderSoundtrack } from '../src/soundtrack/index.js';
 import { ingestUrl } from '../src/ingest.js';
 import { getEntry, listCatalog, startProduction } from '../src/start.js';
 import { projectPaths } from '../src/paths.js';
@@ -106,6 +108,44 @@ export async function execute(parsed, env = process.env, deps = {}) {
             at: parsed.flags.at || [],
             width: parsed.flags.width,
             maxFrames: parsed.flags.maxFrames,
+        }, deps));
+    }
+    if (parsed.command === 'reference:listen') {
+        if (parsed.positionals.length !== 1) throw appError('INVALID_INPUT', 'reference:listen 需要一个参考 ID。');
+        return ok(await listenReference(config, {
+            id: parsed.positionals[0],
+            start: parsed.flags.start,
+            end: parsed.flags.end,
+            backend: parsed.flags.backend || 'auto',
+        }, deps));
+    }
+    if (parsed.command === 'soundtrack:design') {
+        if (parsed.positionals.length !== 1) throw appError('INVALID_INPUT', 'soundtrack:design 需要一个制作 slug。');
+        return ok(await designSoundtrack(config, {
+            slug: parsed.positionals[0],
+            video: parsed.flags.video,
+            ref: parsed.flags.ref,
+            from: parsed.flags.from,
+            seed: parsed.flags.seed,
+            style: parsed.flags.style,
+            bpm: parsed.flags.bpm,
+            key: parsed.flags.key,
+            scale: parsed.flags.scale,
+            duration: parsed.flags.duration,
+            force: !!parsed.flags.force,
+        }));
+    }
+    if (parsed.command === 'soundtrack:render') {
+        if (parsed.positionals.length !== 1) throw appError('INVALID_INPUT', 'soundtrack:render 需要一个制作 slug。');
+        return ok(await renderSoundtrack(config, {
+            slug: parsed.positionals[0],
+            video: parsed.flags.video,
+            from: parsed.flags.from,
+            voice: parsed.flags.voice,
+            out: parsed.flags.out,
+            renderer: parsed.flags.renderer || 'auto',
+            soundfont: parsed.flags.soundfont,
+            force: !!parsed.flags.force,
         }, deps));
     }
     if (parsed.command === 'reference:import') {

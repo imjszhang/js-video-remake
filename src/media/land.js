@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { appError } from '../errors.js';
 
@@ -46,8 +46,51 @@ function readLedger(ledgerPath) {
     return { format: LEDGER_FORMAT, items: raw.items.map((item) => ({ ...item })) };
 }
 
+const LOCK_WAIT_MS = 15;
+const LOCK_TIMEOUT_MS = 5000;
+const STALE_LOCK_MS = 30000;
+const SLEEP_CELL = new Int32Array(new SharedArrayBuffer(4));
+
+function sleepSync(ms) {
+    Atomics.wait(SLEEP_CELL, 0, 0, ms);
+}
+
+function withLedgerLock(ledgerPath, fn) {
+    const lockPath = `${ledgerPath}.lock`;
+    const deadline = Date.now() + LOCK_TIMEOUT_MS;
+    let acquired = false;
+    while (!acquired) {
+        try {
+            const fd = openSync(lockPath, 'wx', 0o600);
+            try { writeFileSync(fd, `${process.pid}\n`, 'utf8'); }
+            finally { closeSync(fd); }
+            acquired = true;
+        } catch (error) {
+            if (error.code !== 'EEXIST') throw error;
+            try {
+                const stat = statSync(lockPath);
+                if (Date.now() - stat.mtimeMs > STALE_LOCK_MS) {
+                    try { unlinkSync(lockPath); } catch { /* raced */ }
+                    continue;
+                }
+            } catch {
+                continue;
+            }
+            if (Date.now() >= deadline) {
+                throw appError('LEDGER_BUSY', '素材台账正在被其他任务写入，请稍后重试。');
+            }
+            sleepSync(LOCK_WAIT_MS);
+        }
+    }
+    try {
+        return fn();
+    } finally {
+        try { unlinkSync(lockPath); } catch { /* already released */ }
+    }
+}
+
 function writeJsonAtomic(filePath, value) {
-    const tmp = `${filePath}.${process.pid}.tmp`;
+    const tmp = `${filePath}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
     writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
     renameSync(tmp, filePath);
 }
@@ -78,38 +121,40 @@ export function land({ workspace, slug, kind, from, intent, provider, id, source
     mkdirSync(kindDir, { recursive: true });
 
     const ledgerPath = path.join(productionDir, 'assets', 'ledger.json');
-    const ledger = readLedger(ledgerPath);
-    const used = new Set(ledger.items.map((item) => item.id));
+    return withLedgerLock(ledgerPath, () => {
+        const ledger = readLedger(ledgerPath);
+        const used = new Set(ledger.items.map((item) => item.id));
 
-    let assetId = id || makeId(kind, slug, now);
-    if (id) {
-        if (!ID_RE.test(id)) throw invalid(`id 不合法: ${id}`);
-        if (used.has(id)) throw invalid(`id 已存在: ${id}`);
-    } else {
-        while (used.has(assetId)) assetId = makeId(kind, slug, now);
-    }
+        let assetId = id || makeId(kind, slug, now);
+        if (id) {
+            if (!ID_RE.test(id)) throw invalid(`id 不合法: ${id}`);
+            if (used.has(id)) throw invalid(`id 已存在: ${id}`);
+        } else {
+            while (used.has(assetId)) assetId = makeId(kind, slug, now);
+        }
 
-    const destName = `${assetId}${ext}`;
-    const destAbs = path.join(kindDir, destName);
-    copyFileSync(source, destAbs);
+        const destName = `${assetId}${ext}`;
+        const destAbs = path.join(kindDir, destName);
+        copyFileSync(source, destAbs);
 
-    const item = {
-        id: assetId,
-        kind,
-        path: path.relative(root, destAbs).split(path.sep).join('/'),
-        provider,
-        intent,
-        sourcePath: source,
-        createdAt: now.toISOString(),
-        status: 'landed',
-        ...(sourceId ? { sourceId } : {}),
-    };
-    ledger.items.push(item);
-    writeJsonAtomic(ledgerPath, ledger);
+        const item = {
+            id: assetId,
+            kind,
+            path: path.relative(root, destAbs).split(path.sep).join('/'),
+            provider,
+            intent,
+            sourcePath: source,
+            createdAt: now.toISOString(),
+            status: 'landed',
+            ...(sourceId ? { sourceId } : {}),
+        };
+        ledger.items.push(item);
+        writeJsonAtomic(ledgerPath, ledger);
 
-    return {
-        ...item,
-        absPath: destAbs,
-        html: htmlSnippet({ kind, id: assetId, src: `./assets/${kind}/${destName}` }),
-    };
+        return {
+            ...item,
+            absPath: destAbs,
+            html: htmlSnippet({ kind, id: assetId, src: `./assets/${kind}/${destName}` }),
+        };
+    });
 }

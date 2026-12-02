@@ -150,3 +150,24 @@
 .refs-tag { font-size: 11px; color: #c8dbb8; background: #2d3928; border: 1px solid #4c6041; padding: 4px 8px; border-radius: 5px; overflow-wrap: anywhere; }
 #tag-filter { max-width: 180px; }
 #manage-tags-help { grid-column: 1 / -1; line-height: 1.6; }
+.refs-badge-audio { border-color: #4b6940; background: #22301e; color: var(--accent); }
+.refs-listen-dialog { width: min(980px, calc(100vw - 32px)); max-height: 90vh; }
+.refs-listen-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 14px 0 18px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.refs-listen-body { display: grid; gap: 16px; }
+.refs-listen-empty { padding: 28px 20px; border: 1px dashed #3a473c; border-radius: 10px; text-align: center; color: var(--muted); }
+.refs-listen-empty strong { display: block; color: var(--text); margin-bottom: 8px; font-size: 14px; }
+.refs-listen-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.refs-listen-metric { padding: 12px 14px; border: 1px solid #303a33; border-radius: 8px; background: #161c18; display: grid; gap: 4px; }
+.refs-listen-metric span { font-size: 11px; color: var(--muted); }
+.refs-listen-metric strong { font-size: 17px; color: var(--text); font-weight: 600; }
+.refs-listen-metric small { font-size: 11px; color: #9ab389; }
+.refs-listen-qa { border: 1px solid #303a33; border-radius: 10px; background: #0f1420; padding: 12px; }
+.refs-listen-qa-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 12px; color: #d5e2ce; }
+.refs-listen-qa img { width: 100%; height: auto; display: block; border-radius: 6px; }
+.refs-listen-sections h3 { font-size: 13px; margin-bottom: 8px; color: #d5e2ce; }
+.refs-listen-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.refs-listen-table th, .refs-listen-table td { padding: 8px 10px; border-bottom: 1px solid #28312b; text-align: left; }
+.refs-listen-table th { color: var(--muted); font-weight: 500; }
+.refs-listen-summary { border: 1px solid #2d3831; border-radius: 8px; padding: 10px 14px; background: #141a16; }
+.refs-listen-summary summary { cursor: pointer; font-size: 12px; color: #c4d5ba; }
+.refs-listen-summary pre { margin-top: 10px; white-space: pre-wrap; font-size: 11px; line-height: 1.55; color: #b8c6bc; max-height: 240px; overflow: auto; }

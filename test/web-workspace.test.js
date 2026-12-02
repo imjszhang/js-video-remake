@@ -61,3 +61,18 @@ test('template families group revisions without merging independent v1 templates
     assert.equal(templateVersionLabel(packages[1]), '冷蓝 · v1');
     assert.equal(templateVersionLabel(packages[3]), '森林绿 · v1');
 });
+
+test('storyboard workspace opens by default for storyboard-only projects and supports explicit switching', () => {
+    const sbOnly = { hasStoryboard: true, templatePackages: [], videos: [] };
+    assert.equal(workspaceForProject(sbOnly), 'storyboard');
+    assert.equal(workspaceForProject(sbOnly, 'playback'), 'playback');
+    assert.equal(workspaceForProject(sbOnly, 'storyboard'), 'storyboard');
+
+    const sbWithDraft = { hasStoryboard: true, templatePackages: [], videos: [{ id: 'draft-v1', kind: 'draft', version: 'v1' }] };
+    assert.equal(workspaceForProject(sbWithDraft), 'playback');
+    assert.equal(workspaceForProject(sbWithDraft, 'storyboard'), 'storyboard');
+
+    const noSb = { hasStoryboard: false, templatePackages: [], videos: [] };
+    assert.equal(workspaceForProject(noSb, 'storyboard'), 'playback');
+    assert.equal(workspaceForProject(noSb, 'soundtrack'), 'soundtrack');
+});

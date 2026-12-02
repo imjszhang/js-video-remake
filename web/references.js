@@ -112,6 +112,136 @@ $('#preview-dialog').addEventListener('close', () => {
 });
 $('#reference-player').addEventListener('error', () => { if ($('#preview-dialog').open) $('#preview-error').hidden = false; });
 
+let listenState = { item: null, busy: false, trigger: null };
+
+function renderListenDetail(detail) {
+    const body = $('#listen-body');
+    body.replaceChildren();
+    if (!detail) {
+        const empty = node('div', 'refs-listen-empty');
+        empty.append(
+            node('strong', '', '这条参考尚未分析配乐'),
+            node('p', '', '点击上方「分析配乐」，只读提取原片的 BPM、节拍与重拍、调性、和弦级数、段落能量、Drop 卡点和 QA 波形图。'),
+        );
+        body.append(empty);
+        return;
+    }
+    const metrics = node('div', 'refs-listen-metrics');
+    const items = [
+        ['速度 BPM', `${detail.bpm} BPM`, `${detail.beatCount} 拍 / ${detail.downbeatCount} 小节`],
+        ['调性', detail.keyLabel || `${detail.key} ${detail.scale}`, `级数 ${(detail.chordDegrees || []).join(' - ') || '—'}`],
+        ['推断风格', detail.style || '—', `引擎 ${detail.backend}`],
+        ['核心 Drop', detail.dropTime != null ? `${detail.dropTime}s` : '平稳推进', `${detail.sectionCount} 段 · ${detail.duration}s`],
+    ];
+    for (const [label, value, sub] of items) {
+        const card = node('div', 'refs-listen-metric');
+        card.append(node('span', '', label), node('strong', '', value), node('small', '', sub));
+        metrics.append(card);
+    }
+    body.append(metrics);
+
+    if (detail.qaUrl) {
+        const qaWrap = node('div', 'refs-listen-qa');
+        const qaHead = node('div', 'refs-listen-qa-head');
+        qaHead.append(node('strong', '', '音频结构与节拍 QA 图'));
+        const openLink = node('a', 'refs-text-button', '新标签查看 SVG ↗');
+        openLink.href = `./${detail.qaUrl}`;
+        openLink.target = '_blank';
+        openLink.rel = 'noopener';
+        qaHead.append(openLink);
+        const img = node('img');
+        img.src = `./${detail.qaUrl}`;
+        img.alt = `${detail.referenceId} 配乐 QA 波形图`;
+        qaWrap.append(qaHead, img);
+        body.append(qaWrap);
+    }
+
+    if (detail.sections?.length) {
+        const tableWrap = node('div', 'refs-listen-sections');
+        tableWrap.append(node('h3', '', '段落结构'));
+        const table = node('table', 'refs-listen-table');
+        const thead = node('thead');
+        const headRow = node('tr');
+        for (const col of ['段落', '角色', '时间', '能量', '低频', '鼓组']) headRow.append(node('th', '', col));
+        thead.append(headRow);
+        const tbody = node('tbody');
+        for (const sec of detail.sections) {
+            const tr = node('tr');
+            tr.append(
+                node('td', '', sec.name),
+                node('td', '', sec.role),
+                node('td', '', `${sec.start}–${sec.end}s`),
+                node('td', '', String(sec.energy)),
+                node('td', '', String(sec.bass ?? '—')),
+                node('td', '', sec.hasDrums ? `有 (K:${sec.kickCount ?? 0} S:${sec.snareCount ?? 0})` : '无/轻'),
+            );
+            tbody.append(tr);
+        }
+        table.append(thead, tbody);
+        tableWrap.append(table);
+        body.append(tableWrap);
+    }
+
+    if (detail.summary) {
+        const details = node('details', 'refs-listen-summary');
+        details.append(node('summary', '', '查看 Markdown 摘要（自动供 Agent 参考）'), node('pre', '', detail.summary));
+        body.append(details);
+    }
+}
+
+async function openListen(item) {
+    listenState.item = item;
+    listenState.trigger = document.activeElement;
+    $('#listen-heading').textContent = `配乐分析 · ${item.title || item.id}`;
+    $('#listen-subtitle').textContent = item.id;
+    $('#listen-run').disabled = !item.available || listenState.busy;
+    $('#listen-run').textContent = item.listen ? '重新分析配乐' : '开始分析配乐';
+    setStatus('#listen-status', '');
+    $('#listen-body').replaceChildren(node('p', 'refs-empty', '正在读取配乐分析…'));
+    $('#listen-dialog').showModal();
+    try {
+        const data = await api(`/listen/${encodeURIComponent(item.id)}`);
+        if (listenState.item?.id !== item.id) return;
+        renderListenDetail(data.listen);
+        $('#listen-run').textContent = data.listen ? '重新分析配乐' : '开始分析配乐';
+    } catch (error) {
+        setStatus('#listen-status', error.message, true);
+        renderListenDetail(null);
+    }
+}
+
+function closeListen() {
+    if (!listenState.busy) $('#listen-dialog').close();
+}
+
+$('#close-listen').addEventListener('click', closeListen);
+$('#listen-dialog').addEventListener('cancel', event => { if (listenState.busy) event.preventDefault(); });
+$('#listen-dialog').addEventListener('close', () => {
+    if (listenState.trigger?.isConnected) listenState.trigger.focus({ preventScroll: true });
+});
+$('#listen-run').addEventListener('click', async () => {
+    const item = listenState.item;
+    if (!item || listenState.busy) return;
+    listenState.busy = true;
+    $('#listen-run').disabled = true;
+    $('#close-listen').disabled = true;
+    setStatus('#listen-status', '正在分析原片音频，请稍候…');
+    try {
+        const backend = $('#listen-backend').value || 'auto';
+        const result = await api('/listen', { referenceId: item.id, backend });
+        renderListenDetail(result.listen);
+        setStatus('#listen-status', `分析完成：${result.bpm} BPM · ${result.key} · ${result.style}`);
+        $('#listen-run').textContent = '重新分析配乐';
+        await loadReferences();
+    } catch (error) {
+        setStatus('#listen-status', error.message, true);
+    } finally {
+        listenState.busy = false;
+        $('#listen-run').disabled = !item.available;
+        $('#close-listen').disabled = false;
+    }
+});
+
 function renderReferences() {
     $('#total-count').textContent = String(state.references.length);
     $('#available-count').textContent = String(state.references.filter(item => item.available).length);
@@ -168,6 +298,9 @@ function renderReferences() {
         if (Number.isFinite(item.durationSec)) meta.append(node('span', '', formatDuration(item.durationSec)));
         if (item.status === 'understanding') meta.append(node('span', '', '理解中'));
         if (item.archived) meta.append(node('span', 'refs-badge', '已归档'));
+        if (item.listen) {
+            meta.append(node('span', 'refs-badge refs-badge-audio', `♪ ${item.listen.bpm} BPM · ${item.listen.keyLabel} · ${item.listen.style}`));
+        }
         content.append(heading, meta);
         if (item.tags?.length) {
             const labels = node('div', 'refs-tags');
@@ -193,6 +326,10 @@ function renderReferences() {
         if (!item.available) create.title = '原片恢复可读后才能创建制作';
         create.addEventListener('click', () => openProduction(item));
         const actions = node('div', 'refs-card-actions');
+        const listen = node('button', 'refs-button refs-secondary', item.listen ? '♪ 查看配乐' : '♪ 分析配乐'); listen.type = 'button';
+        listen.disabled = !item.available && !item.listen;
+        if (!item.available && !item.listen) listen.title = '原片恢复可读后才能分析配乐';
+        listen.addEventListener('click', () => { void openListen(item); });
         const edit = node('button', 'refs-button refs-secondary', '编辑标题与标签'); edit.type = 'button';
         edit.addEventListener('click', () => openManage(item, 'update'));
         const remove = node('button', 'refs-button refs-danger', '移除'); remove.type = 'button';
@@ -200,7 +337,7 @@ function renderReferences() {
         const archive = node('button', 'refs-button refs-secondary', item.archived ? '恢复' : '归档'); archive.type = 'button';
         archive.disabled = state.archiveBusy.has(item.id);
         archive.addEventListener('click', () => { void toggleArchive(item); });
-        actions.append(create, edit, archive, remove);
+        actions.append(create, listen, edit, archive, remove);
         card.append(icon, content, actions); list.append(card);
     }
 }

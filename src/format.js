@@ -156,6 +156,33 @@ export function printHuman(result, write = (line) => process.stdout.write(`${lin
         write(`下一步: ${data.next}`);
         return;
     }
+    if (data?.command === 'reference:listen') {
+        write(`已分析参考配乐 ${data.referenceId}（引擎: ${data.backend}）。`);
+        write(`目录: ${data.dir}`);
+        write(`节拍: ${data.bpm} BPM，调性 ${data.key}，风格 ${data.style}，${data.beatCount} 拍 / ${data.sectionCount} 段`);
+        if (data.dropTime !== null && data.dropTime !== undefined) write(`Drop 卡点: ${data.dropTime} 秒`);
+        write(`和声级数: ${(data.chordDegrees || []).join(' - ')}`);
+        write(`QA 图: ${data.qaSvg}`);
+        for (const warning of data.warnings || []) write(`警告: ${warning}`);
+        write(`下一步: ${data.next}`);
+        return;
+    }
+    if (data?.command === 'soundtrack:design') {
+        write(`已生成原创配乐蓝图: ${data.file}`);
+        write(`参数: ${data.bpm} BPM · ${data.key} · ${data.style} · ${data.duration} 秒 · seed=${data.seed}`);
+        if (data.dropTime !== null && data.dropTime !== undefined) write(`Drop 卡点: ${data.dropTime} 秒`);
+        if (data.syncedFilm) write('已同步节拍与段落到 film.json（音画同源）。');
+        write(`下一步: ${data.next}`);
+        return;
+    }
+    if (data?.command === 'soundtrack:render') {
+        write(`已合成配乐: ${data.out}（${data.renderer}${data.mastered ? ' + 母带' : ''}${data.ducked ? ' + 口播自动闪避' : ''}）`);
+        write(`规格: ${data.bpm} BPM · ${data.style} · ${data.duration} 秒 · ${(data.bytes / 1024).toFixed(1)} KiB`);
+        write(`事件: kick ${data.onsetCounts?.kick ?? 0} / snare ${data.onsetCounts?.snare ?? 0} / hat ${data.onsetCounts?.hat ?? 0} / hit ${data.onsetCounts?.hit ?? 0}`);
+        if (data.midi) write(`MIDI: ${data.midi}`);
+        for (const warning of data.warnings || []) write(`警告: ${warning}`);
+        return;
+    }
     if (data?.command === 'reference:list') {
         if (!data.references.length) write('本地参考清单为空，请用 reference:import 导入视频文件或 manifest。');
         for (const item of data.references) {

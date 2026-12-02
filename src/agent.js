@@ -360,7 +360,7 @@ async function buildPlan(config, options, runId = 'preview') {
                 const ref = findReference(catalog, id);
                 if (!ref || typeof ref.dir !== 'string') throw appError('CATALOG_INVALID', `制作绑定的参考不存在: ${id}`);
                 await add(`${ref.dir}/SOURCE.json`);
-                for (const name of ['ANALYSIS.md', 'TIMELINE.md']) await add(`${ref.dir}/${name}`, true);
+                for (const name of ['ANALYSIS.md', 'TIMELINE.md', 'listen/summary.md']) await add(`${ref.dir}/${name}`, true);
             }
         } else {
             productionDir = `productions/${production}`;
@@ -368,7 +368,7 @@ async function buildPlan(config, options, runId = 'preview') {
             if (!ref || typeof ref.dir !== 'string') throw appError('CATALOG_INVALID', `制作绑定的参考不存在: ${referenceId || ''}`);
             referenceId = ref.id;
             await add(`${ref.dir}/SOURCE.json`);
-            for (const name of ['ANALYSIS.md', 'TIMELINE.md']) await add(`${ref.dir}/${name}`, true);
+            for (const name of ['ANALYSIS.md', 'TIMELINE.md', 'listen/summary.md']) await add(`${ref.dir}/${name}`, true);
         }
     }
     for (const file of [...(options.inputs || []), ...(options.skills || [])]) await add(file);

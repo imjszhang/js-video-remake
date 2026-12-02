@@ -49,4 +49,31 @@ export const api = {
         body: JSON.stringify({ title }), headers: { 'Content-Type': 'application/json' },
     }),
     archiveProject: (slug, archived) => post(`api/projects/${encodeURIComponent(slug)}/${archived ? 'restore' : 'archive'}`, 'archive'),
+    storyboard: slug => call(`api/projects/${encodeURIComponent(slug)}/storyboard`),
+    storyboardShot: (slug, shotId, body) => post(`api/projects/${encodeURIComponent(slug)}/storyboard/shots/${encodeURIComponent(shotId)}`, 'storyboard', {
+        body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
+    }),
+    storyboardReview: (slug, body) => post(`api/projects/${encodeURIComponent(slug)}/storyboard/review`, 'storyboard', {
+        body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
+    }),
+    storyboardFreezeAnchor: (slug, key, frozen) => post(`api/projects/${encodeURIComponent(slug)}/storyboard/anchors/${encodeURIComponent(key)}/freeze`, 'storyboard', {
+        body: JSON.stringify({ frozen }), headers: { 'Content-Type': 'application/json' },
+    }),
+    storyboardEnqueue: (slug, body) => post(`api/projects/${encodeURIComponent(slug)}/storyboard/jobs`, 'storyboard', {
+        body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
+    }),
+    storyboardCancelJob: (slug, jobId) => post(`api/projects/${encodeURIComponent(slug)}/storyboard/jobs/${encodeURIComponent(jobId)}/cancel`, 'storyboard'),
+    storyboardCancelQueue: (slug, kind) => post(`api/projects/${encodeURIComponent(slug)}/storyboard/queue/cancel`, 'storyboard', {
+        body: JSON.stringify(kind ? { kind } : {}), headers: { 'Content-Type': 'application/json' },
+    }),
+    soundtrack: (slug, video) => call(`api/projects/${encodeURIComponent(slug)}/soundtrack${video ? `?${new URLSearchParams({ video })}` : ''}`),
+    soundtrackListen: (slug, body) => post(`api/projects/${encodeURIComponent(slug)}/soundtrack/listen`, 'soundtrack', {
+        body: JSON.stringify(body || {}), headers: { 'Content-Type': 'application/json' },
+    }),
+    soundtrackDesign: (slug, body) => post(`api/projects/${encodeURIComponent(slug)}/soundtrack/design`, 'soundtrack', {
+        body: JSON.stringify(body || {}), headers: { 'Content-Type': 'application/json' },
+    }),
+    soundtrackRender: (slug, body) => post(`api/projects/${encodeURIComponent(slug)}/soundtrack/render`, 'soundtrack', {
+        body: JSON.stringify(body || {}), headers: { 'Content-Type': 'application/json' },
+    }),
 };

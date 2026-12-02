@@ -4,6 +4,8 @@ import { $, $$, node, statusLabel, notify, mediaUrl } from './ui.js';
 import { state, activeProject, changed, updateHash } from './state.js';
 import { projectTitle } from './library-model.js';
 import { mountTemplateEditor, preferTemplateVersion } from './template-editor.js';
+import { mountStoryboard, unmountStoryboard } from './storyboard.js';
+import { mountSoundtrack, unmountSoundtrack } from './soundtrack.js';
 import { workspaceForProject, templatePlaybackVideo, groupTemplatePackages } from './workspace.js';
 import { chooseDraftVersion, videoForVersion } from './versions.js';
 import { renderTemplates } from './templates.js';
@@ -16,16 +18,43 @@ export function setWorkspace(preferred, { focus = false } = {}) {
     const project = activeProject();
     state.workspace = workspaceForProject(project, preferred);
     const editing = state.workspace === 'template';
+    const storyboarding = state.workspace === 'storyboard';
+    const soundtrackMode = state.workspace === 'soundtrack';
     $('#template-workspace').hidden = !editing;
-    $('#playback-workspace').hidden = editing;
+    $('#storyboard-workspace').hidden = !storyboarding;
+    $('#soundtrack-workspace').hidden = !soundtrackMode;
+    $('#playback-workspace').hidden = editing || storyboarding || soundtrackMode;
     $('#template-tab').hidden = !project?.templatePackages?.length;
+    $('#storyboard-tab').hidden = !project?.hasStoryboard;
     for (const tab of tabs()) {
         const selected = tab.dataset.workspace === state.workspace;
         tab.setAttribute('aria-selected', String(selected));
         tab.tabIndex = selected ? 0 : -1;
         if (selected && focus) tab.focus();
     }
-    if (editing) pausePlayback(); else resumePlaybackIfNeeded();
+    if (storyboarding) {
+        unmountSoundtrack();
+        pausePlayback();
+        mountStoryboard(project, {
+            onSummary(summary) {
+                const count = $('#storyboard-tab-count');
+                if (count && summary) count.textContent = `${summary.remadeDurationSec}/${summary.totalDurationSec}s`;
+            },
+        });
+    } else if (soundtrackMode) {
+        unmountStoryboard();
+        pausePlayback();
+        mountSoundtrack(project, {
+            onBadge(label) {
+                const badge = $('#soundtrack-tab-count');
+                if (badge) badge.textContent = label || '';
+            },
+        });
+    } else {
+        unmountStoryboard();
+        unmountSoundtrack();
+        if (editing) pausePlayback(); else resumePlaybackIfNeeded();
+    }
     updateHash();
 }
 
@@ -117,6 +146,13 @@ function renderHeader(project) {
     $('#project-status').dataset.status = project.status;
     $('#archive-project').textContent = project.archived ? '恢复项目' : '归档项目';
     $('#template-tab-count').textContent = groupTemplatePackages(project.templatePackages).length;
+    $('#storyboard-tab').hidden = !project.hasStoryboard;
+    $('#storyboard-tab-count').textContent = project.storyboardSummary
+        ? `${project.storyboardSummary.remadeDurationSec}/${project.storyboardSummary.totalDurationSec}s`
+        : '';
+    $('#soundtrack-tab-count').textContent = project.soundtrack?.hasSoundtrack && project.soundtrack?.bpm
+        ? `${project.soundtrack.bpm} BPM`
+        : '';
     $('#playback-tab-count').textContent = project.videos.length;
     $('#screening').hidden = !project.videos.length;
     const original = project.originals?.[0];
@@ -213,6 +249,8 @@ export function closeProject() {
     Object.assign(state, { selected: null, video: null, version: null, workspace: null });
     releasePlayers();
     mountTemplateEditor(null);
+    unmountStoryboard();
+    unmountSoundtrack();
     $('#project-view').hidden = true;
 }
 

@@ -1,9 +1,13 @@
 import { strict as assert } from 'node:assert';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdtemp, mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { promisify } from 'node:util';
 import { land, LEDGER_FORMAT, makeId } from '../src/media/land.js';
+
+const execFileAsync = promisify(execFile);
 
 async function tempWorkspace(t) {
     const directory = await mkdtemp(path.join(tmpdir(), 'remake-land-'));
@@ -64,4 +68,35 @@ test('rejects a missing production and a wrong extension', async (t) => {
         () => land({ workspace, slug: 'demo', kind: 'video', from: source, intent: 'nope', provider: 'comfy.run_template' }),
         /video 不接受扩展名 \.png/,
     );
+});
+
+test('concurrent multi-process land calls preserve every ledger entry and recover stale locks', async (t) => {
+    const workspace = await tempWorkspace(t);
+    const assetsDir = path.join(workspace, 'productions', 'demo', 'assets');
+    await mkdir(assetsDir, { recursive: true });
+    // Plant a stale lock file (>30s old) to verify stale-lock recovery.
+    const staleLock = path.join(assetsDir, 'ledger.json.lock');
+    await writeFile(staleLock, '999999\n');
+    const past = new Date(Date.now() - 60000);
+    await utimes(staleLock, past, past);
+
+    const count = 8;
+    const sources = [];
+    for (let i = 0; i < count; i += 1) {
+        const file = path.join(workspace, `shot-${i}.png`);
+        await writeFile(file, `img-${i}`);
+        sources.push(file);
+    }
+
+    const landModule = new URL('../src/media/land.js', import.meta.url).href;
+    await Promise.all(sources.map((src, i) => execFileAsync(process.execPath, [
+        '--input-type=module', '-e',
+        `import { land } from ${JSON.stringify(landModule)};
+         land({ workspace: ${JSON.stringify(workspace)}, slug: 'demo', kind: 'image', from: ${JSON.stringify(src)}, intent: 'shot ${i}', provider: 'openai-image.edit', id: 'shot-c00${i}' });`,
+    ])));
+
+    const ledger = JSON.parse(await readFile(path.join(assetsDir, 'ledger.json'), 'utf8'));
+    assert.equal(ledger.items.length, count);
+    const ids = ledger.items.map(item => item.id).sort();
+    assert.deepEqual(ids, Array.from({ length: count }, (_, i) => `shot-c00${i}`));
 });

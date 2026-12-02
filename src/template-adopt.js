@@ -249,7 +249,15 @@ if (!voice && !music) {
     if (voice) args.push('-i', voice);
     if (music) args.push('-i', music);
     if (voice && music) {
-        args.push('-filter_complex', '[0:a]aformat=channel_layouts=stereo,volume=1[v];[1:a]aformat=channel_layouts=stereo,volume=0.35[m];[v][m]amix=inputs=2:duration=longest:normalize=0', '-t', String(seconds));
+        args.push(
+            '-filter_complex',
+            '[0:a]aformat=sample_rates=48000:channel_layouts=stereo,highpass=f=80,asplit=2[voice_mix][voice_sc];'
+            + '[1:a]aformat=sample_rates=48000:channel_layouts=stereo,highpass=f=28,equalizer=f=2200:t=q:w=1.2:g=-3,volume=0.78[music_eq];'
+            + '[music_eq][voice_sc]sidechaincompress=threshold=0.025:ratio=5:attack=15:release=220:makeup=1[music_duck];'
+            + '[voice_mix][music_duck]amix=inputs=2:duration=longest:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[out]',
+            '-map', '[out]',
+            '-t', String(seconds),
+        );
     } else {
         args.push('-t', String(seconds), '-vn');
     }

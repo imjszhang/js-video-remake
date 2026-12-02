@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./navigation.css">
   <link rel="stylesheet" href="./theme.css">
+  <link rel="stylesheet" href="./storyboard.css">
+  <link rel="stylesheet" href="./soundtrack.css">
   <script src="./app.js" type="module"></script>
 </head>
 <body>
@@ -102,6 +104,8 @@
         </section>
         <div class="workspace-tabs" role="tablist" aria-label="项目工作区">
           <button type="button" id="template-tab" role="tab" aria-selected="true" aria-controls="template-workspace" data-workspace="template">模板工作台 <span id="template-tab-count"></span></button>
+          <button type="button" id="storyboard-tab" role="tab" aria-selected="false" aria-controls="storyboard-workspace" data-workspace="storyboard" tabindex="-1" hidden>分镜看板 <span id="storyboard-tab-count"></span></button>
+          <button type="button" id="soundtrack-tab" role="tab" aria-selected="false" aria-controls="soundtrack-workspace" data-workspace="soundtrack" tabindex="-1">配乐工坊 <span id="soundtrack-tab-count"></span></button>
           <button type="button" id="playback-tab" role="tab" aria-selected="false" aria-controls="playback-workspace" data-workspace="playback" tabindex="-1">成片放映 <span id="playback-tab-count"></span></button>
         </div>
         <section id="template-workspace" role="tabpanel" aria-labelledby="template-tab">
@@ -110,6 +114,8 @@
             <section id="templates" class="templates" hidden aria-labelledby="templates-heading"><div class="templates-heading"><h3 id="templates-heading">.video 模板</h3><span id="templates-count"></span></div><p class="templates-note">.video 是可再次导入和修改的模板包。要下载可播放的视频，请先合成，再前往成片放映。</p><div id="template-list" class="template-list"></div></section>
           </details>
         </section>
+        <section id="storyboard-workspace" role="tabpanel" aria-labelledby="storyboard-tab" hidden></section>
+        <section id="soundtrack-workspace" role="tabpanel" aria-labelledby="soundtrack-tab" hidden></section>
         <section id="playback-workspace" role="tabpanel" aria-labelledby="playback-tab" hidden>
         <div id="version-controls" class="version-controls" hidden><label for="draft-version">播放版本 <select id="draft-version" aria-label="复刻版本" aria-describedby="version-note"></select></label><p id="version-note" aria-live="polite"></p><div id="version-detail" class="version-detail" hidden></div></div>
         <div id="screening" class="screening">

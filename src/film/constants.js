@@ -3,7 +3,7 @@
 import { fileURLToPath } from 'node:url';
 
 export const FILM_ENGINE = 'film@1';
-export const FILM_RUNTIME_VERSION = '0.3.0';
+export const FILM_RUNTIME_VERSION = '0.4.0';
 // The host's own copy of the runtime. Managed renders run these files, never the
 // copies inside a project, so a project cannot change how it is rendered or checked.
 export const FILM_RUNTIME_DIR = fileURLToPath(new URL('../../resources/film-runtime', import.meta.url));

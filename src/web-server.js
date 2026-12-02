@@ -18,6 +18,9 @@ import { createReferencePoster } from './reference-poster.js';
 import { createReproController } from './repro/web.js';
 import { createReferenceController } from './reference-web.js';
 import { createTemplateController } from './template-web.js';
+import { createStoryboardController } from './storyboard-web.js';
+import { readStoryboardSummary } from './storyboard.js';
+import { createSoundtrackController, readProjectSoundtrackBadge } from './soundtrack-web.js';
 
 const staticFiles = new Map([
     ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -36,6 +39,10 @@ const staticFiles = new Map([
     ['/caption-editor.js', ['caption-editor.js', 'text/javascript; charset=utf-8']],
     ['/voice-editor.js', ['voice-editor.js', 'text/javascript; charset=utf-8']],
     ['/template-editor.js', ['template-editor.js', 'text/javascript; charset=utf-8']],
+    ['/storyboard.js', ['storyboard.js', 'text/javascript; charset=utf-8']],
+    ['/storyboard.css', ['storyboard.css', 'text/css; charset=utf-8']],
+    ['/soundtrack.js', ['soundtrack.js', 'text/javascript; charset=utf-8']],
+    ['/soundtrack.css', ['soundtrack.css', 'text/css; charset=utf-8']],
     ['/references', ['references.html', 'text/html; charset=utf-8']],
     ['/references.html', ['references.html', 'text/html; charset=utf-8']],
     ['/references.js', ['references.js', 'text/javascript; charset=utf-8']],
@@ -180,7 +187,7 @@ function videoEngine(value) {
     throw appError('INVALID_INPUT', '视频引擎只能是 hyperframes 或 film。');
 }
 
-export function createWebServer({ root = process.cwd(), reproDeps, reproConfig, templateDeps, referenceDeps, agentDeps } = {}) {
+export function createWebServer({ root = process.cwd(), reproDeps, reproConfig, templateDeps, referenceDeps, agentDeps, storyboardDeps, soundtrackDeps } = {}) {
     const workspace = path.resolve(root);
     const referencePoster = createReferencePoster(referenceDeps);
     const reproduction = createReproController({ root: workspace, config: reproConfig, deps: reproDeps, sendAsset: sendMedia });
@@ -192,6 +199,8 @@ export function createWebServer({ root = process.cwd(), reproDeps, reproConfig, 
     };
     const templates = createTemplateController({ root: workspace, deps: { ...templateDeps, withCatalogWrite }, sendAsset: sendMedia });
     const references = createReferenceController({ root: workspace, deps: { ...referenceDeps, withCatalogWrite } });
+    const storyboard = createStoryboardController({ root: workspace, deps: storyboardDeps, sendAsset: sendMedia });
+    const soundtrack = createSoundtrackController({ root: workspace, deps: soundtrackDeps, sendAsset: sendMedia });
     const agentAbort = new AbortController();
     let agentLaunch = null;
     const runAgent = async (action, options) => {
@@ -271,6 +280,8 @@ export function createWebServer({ root = process.cwd(), reproDeps, reproConfig, 
             if (await references.handle(request, response, url)) return;
             if (await reproduction.handle(request, response, url)) return;
             if (await templates.handle(request, response, url)) return;
+            if (await storyboard.handle(request, response, url)) return;
+            if (await soundtrack.handle(request, response, url)) return;
             if (url.pathname === '/api/templates/import' && request.method === 'POST') {
                 if (request.headers['x-remake-action'] !== 'import' || request.headers['sec-fetch-site'] === 'cross-site') {
                     request.resume();
@@ -441,6 +452,10 @@ export function createWebServer({ root = process.cwd(), reproDeps, reproConfig, 
                     project.codePackages = packages.filter(pkg => pkg.manifest.template?.format !== 'video-template@1').map(pkg => ({
                         name: pkg.name, title: pkg.manifest.title || pkg.name, engine: pkg.manifest.engine === FILM_ENGINE ? 'film' : 'hyperframes',
                     }));
+                    const sb = await readStoryboardSummary(workspace, project.slug);
+                    project.hasStoryboard = sb.hasStoryboard;
+                    project.storyboardSummary = sb.storyboardSummary;
+                    project.soundtrack = await readProjectSoundtrackBadge(workspace, project.slug, packages);
                 }
                 return json(response, 200, { projects, warnings }, head);
             }
@@ -477,7 +492,7 @@ export function createWebServer({ root = process.cwd(), reproDeps, reproConfig, 
         }
     });
     let shutdown;
-    server.shutdownTasks = () => shutdown ||= Promise.allSettled([references.close(), reproduction.close(), templates.close(), Promise.resolve(agentAbort.abort())]);
+    server.shutdownTasks = () => shutdown ||= Promise.allSettled([references.close(), reproduction.close(), templates.close(), storyboard.close(), soundtrack.close(), Promise.resolve(agentAbort.abort())]);
     server.on('close', () => { void server.shutdownTasks(); });
     return server;
 }

@@ -25,6 +25,16 @@
     bar.append(button, slider, label);
     document.body.append(bar);
 
+    // Sync optional built-in soundtrack.wav when playing in browser preview.
+    let audioEl = null;
+    try {
+        const probe = await fetch('./assets/soundtrack.wav', { method: 'HEAD' });
+        if (probe.ok) {
+            audioEl = new Audio('./assets/soundtrack.wav');
+            audioEl.preload = 'auto';
+        }
+    } catch { /* file:// or no soundtrack */ }
+
     // The single-file build opens straight from disk and should just play, like a video.
     let playing = Boolean(globalThis.__FILM_STANDALONE__);
     let origin = 0;
@@ -34,7 +44,9 @@
     const draw = async time => { await film.frame(time); show(time); };
     const tick = now => {
         if (!playing) return;
-        const time = (from + (now - origin) / 1000) % film.duration;
+        const time = audioEl && !audioEl.paused && Number.isFinite(audioEl.currentTime)
+            ? audioEl.currentTime % film.duration
+            : (from + (now - origin) / 1000) % film.duration;
         // frame() may be synchronous; wrap it so .then works either way.
         Promise.resolve(film.frame(time)).then(() => show(time));
         requestAnimationFrame(tick);
@@ -42,9 +54,21 @@
     button.addEventListener('click', () => {
         playing = !playing;
         button.textContent = playing ? '暂停' : '播放';
-        if (playing) { origin = performance.now(); from = Number(slider.value); requestAnimationFrame(tick); }
+        if (playing) {
+            origin = performance.now();
+            from = Number(slider.value);
+            if (audioEl) { audioEl.currentTime = from; audioEl.play().catch(() => {}); }
+            requestAnimationFrame(tick);
+        } else if (audioEl) {
+            audioEl.pause();
+        }
     });
-    slider.addEventListener('input', () => { playing = false; button.textContent = '播放'; draw(Number(slider.value)); });
+    slider.addEventListener('input', () => {
+        playing = false;
+        button.textContent = '播放';
+        if (audioEl) { audioEl.pause(); audioEl.currentTime = Number(slider.value); }
+        draw(Number(slider.value));
+    });
     await draw(0);
     if (playing) { button.textContent = '暂停'; origin = performance.now(); requestAnimationFrame(tick); }
 })();

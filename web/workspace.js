@@ -1,6 +1,13 @@
-/** 模板编辑与已合成的视频使用独立工作区，避免隐式切换播放版本。 */
+/** 模板编辑、分镜看板、配乐工坊与已合成的视频使用独立工作区，避免隐式切换播放版本。 */
 export function workspaceForProject(project, preferred) {
-    if (!project?.templatePackages?.length) return 'playback';
+    const hasTemplate = Boolean(project?.templatePackages?.length);
+    const hasStoryboard = Boolean(project?.hasStoryboard);
+    if (preferred === 'soundtrack') return 'soundtrack';
+    if (preferred === 'storyboard' && hasStoryboard) return 'storyboard';
+    if (!hasTemplate) {
+        if (hasStoryboard && !project?.videos?.length && preferred !== 'playback') return 'storyboard';
+        return 'playback';
+    }
     return preferred === 'playback' ? 'playback' : 'template';
 }
 

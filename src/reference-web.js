@@ -6,11 +6,13 @@ import { readWebLibrary } from './web-library.js';
 import { scanReferences } from './reference-scan.js';
 import { startProduction } from './start.js';
 import { downloadDoctor, downloadReference } from './downloads/index.js';
+import { listenReference } from './reference-listen.js';
+import { readReferenceListenDetail, readReferenceListenQaSvg } from './soundtrack-web.js';
 
 const BODY_LIMIT = 64 * 1024;
 const ROOT = '/api/references';
 const READ_ROUTES = new Set([ROOT, `${ROOT}/download/doctor`, `${ROOT}/jobs`]);
-const WRITE_ROUTES = new Set(['import', 'scan', 'scan/import', 'start', 'download', 'update', 'remove'].map(action => `${ROOT}/${action}`));
+const WRITE_ROUTES = new Set(['import', 'scan', 'scan/import', 'start', 'download', 'update', 'remove', 'listen'].map(action => `${ROOT}/${action}`));
 
 function json(response, status, body, head = false) {
     if (response.destroyed || response.writableEnded) return;
@@ -145,7 +147,9 @@ export function createReferenceController({ root, deps = {} }) {
         if (pathname !== ROOT && !pathname.startsWith(`${ROOT}/`)) return false;
         const head = request.method === 'HEAD';
         const jobMatch = /^\/api\/references\/jobs\/([a-f0-9-]+)$/.exec(pathname);
-        const isRead = READ_ROUTES.has(pathname) || Boolean(jobMatch);
+        const listenDetailMatch = /^\/api\/references\/listen\/([A-Za-z0-9._-]+)$/.exec(pathname);
+        const listenQaMatch = /^\/api\/references\/listen\/([A-Za-z0-9._-]+)\/qa\.svg$/.exec(pathname);
+        const isRead = READ_ROUTES.has(pathname) || Boolean(jobMatch) || Boolean(listenDetailMatch) || Boolean(listenQaMatch);
         const isWrite = WRITE_ROUTES.has(pathname);
         try {
             if (!isRead && !isWrite) {
@@ -166,11 +170,30 @@ export function createReferenceController({ root, deps = {} }) {
                 for (const item of result.references) {
                     item.videoUrl = media.get(item.id)?.url || null;
                     item.posterUrl = media.get(item.id)?.poster || null;
+                    item.listen = await readReferenceListenDetail(root, item, { includeFull: false });
                 }
                 json(response, 200, result, head);
             }
             else if (pathname === `${ROOT}/download/doctor`) json(response, 200, await downloadDoctor(config, { ...deps, env }), head);
             else if (pathname === `${ROOT}/jobs`) json(response, 200, { jobs: [...jobs.values()].map(entry => entry.job).reverse() }, head);
+            else if (listenQaMatch) {
+                const svg = await readReferenceListenQaSvg(root, config, decodeURIComponent(listenQaMatch[1]));
+                if (!svg) throw appError('NOT_FOUND', '尚未生成配乐分析 QA 图。');
+                response.writeHead(200, {
+                    'Content-Type': 'image/svg+xml; charset=utf-8',
+                    'Content-Length': svg.length,
+                    'Cache-Control': 'no-store',
+                });
+                response.end(head ? undefined : svg);
+            }
+            else if (listenDetailMatch) {
+                const refId = decodeURIComponent(listenDetailMatch[1]);
+                const list = await listReferences(config);
+                const item = list.references.find(entry => entry.id === refId);
+                if (!item) throw appError('NOT_FOUND', '参考视频不存在。');
+                const detail = await readReferenceListenDetail(root, item, { includeFull: true });
+                json(response, 200, { referenceId: refId, analyzed: Boolean(detail), listen: detail }, head);
+            }
             else if (jobMatch) {
                 const entry = jobs.get(jobMatch[1]);
                 if (!entry) throw appError('NOT_FOUND', '下载任务不存在，服务重启后需重新读取参考清单。');
@@ -211,6 +234,14 @@ export function createReferenceController({ root, deps = {} }) {
                     json(response, 201, result);
                 } else if (pathname === `${ROOT}/download`) {
                     json(response, 202, { job: startDownload(downloadOptions(body)) });
+                } else if (pathname === `${ROOT}/listen`) {
+                    const referenceId = text(body.referenceId, '参考标识');
+                    const backend = body.backend === undefined ? 'auto' : text(body.backend, '分析引擎');
+                    const result = await listenReference(config, { id: referenceId, backend }, deps);
+                    const list = await listReferences(config);
+                    const item = list.references.find(entry => entry.id === referenceId);
+                    const detail = item ? await readReferenceListenDetail(root, item, { includeFull: true }) : null;
+                    json(response, 200, { ...result, listen: detail });
                 }
             }
         } catch (error) {

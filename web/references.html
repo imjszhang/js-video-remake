@@ -78,5 +78,23 @@
         <video id="reference-player" controls playsinline preload="metadata"></video>
         <p id="preview-error" class="refs-card-error" role="status" hidden>暂时无法播放此文件，请检查原片是否仍可读取，或浏览器是否支持该视频编码。</p>
     </dialog>
+    <dialog id="listen-dialog" class="refs-dialog refs-listen-dialog" aria-labelledby="listen-heading">
+        <div class="refs-dialog-heading">
+            <div><h2 id="listen-heading">配乐分析</h2><p id="listen-subtitle" class="refs-help"></p></div>
+            <button id="close-listen" class="refs-close" type="button" aria-label="关闭配乐分析">✕</button>
+        </div>
+        <div class="refs-listen-toolbar">
+            <label class="refs-inline-field">分析引擎
+                <select id="listen-backend">
+                    <option value="auto">自动（优先本地可用）</option>
+                    <option value="node">Node + FFmpeg DSP</option>
+                    <option value="python">Python Demucs + librosa</option>
+                </select>
+            </label>
+            <button id="listen-run" type="button" class="refs-button refs-primary">分析配乐</button>
+            <span id="listen-status" class="refs-form-status" role="status" aria-live="polite"></span>
+        </div>
+        <div id="listen-body" class="refs-listen-body"></div>
+    </dialog>
 </body>
 </html>
