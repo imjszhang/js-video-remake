@@ -693,10 +693,10 @@ async function inspectTemplate(buffer) {
     templatePath(manifest.entry, 'entry');
     templatePath(manifest.output, 'output');
     const pkg = json('package.json');
-    const lock = json('package-lock.json');
     const film = manifest.engine === FILM_ENGINE;
     if (film) {
-        if (pkg.dependencies?.hyperframes || lock.packages?.['node_modules/hyperframes']) {
+        const lock = contents.has('package-lock.json') ? json('package-lock.json') : null;
+        if (pkg.dependencies?.hyperframes || lock?.packages?.['node_modules/hyperframes']) {
             throw appError('VIDEO_INVALID', 'film 模板不使用 HyperFrames，package.json 和锁文件里不能有它。');
         }
         const directRender = `node tools/render.mjs --out ${manifest.output}`;
@@ -708,6 +708,7 @@ async function inspectTemplate(buffer) {
             throw appError('VIDEO_INVALID', 'film 模板声明了 template-render，但包里没有 tools/template-render.mjs。');
         }
     } else {
+        const lock = json('package-lock.json');
         const expected = (await readJson(ROOT_PACKAGE)).dependencies.hyperframes;
         if (pkg.dependencies?.hyperframes !== expected || lock.packages?.['node_modules/hyperframes']?.version !== expected
             || lock.packages?.['']?.dependencies?.hyperframes !== expected || ![2, 3].includes(lock.lockfileVersion)) {
@@ -776,7 +777,11 @@ export async function unpackVideo(config, { file, slug } = {}, deps = {}) {
             await fs.mkdir(path.dirname(target), { recursive: true });
             await fs.writeFile(target, entry.data, { flag: 'wx', mode: (entry.mode & 0o111) ? 0o755 : 0o644 });
         }
-        await fs.writeFile(path.join(productionDir, 'BRIEF.md'), `# ${name}\n\n来源：外部 .video 模板 ${folder}。\n\n目标：填写本次使用的人物、口播、个人信息和画面文字。\n\n模板目录：videos/${folder}/\n先在模板目录运行 npm ci、npm run inputs -- --init、npm run build，按 SCRIPT.md 准备素材。\n`);
+        const film = manifest.engine === FILM_ENGINE;
+        const setupSteps = film
+            ? '先在模板目录运行 npm run inputs -- --init、npm run build，按 SCRIPT.md 准备素材。'
+            : '先在模板目录运行 npm ci、npm run inputs -- --init、npm run build，按 SCRIPT.md 准备素材。';
+        await fs.writeFile(path.join(productionDir, 'BRIEF.md'), `# ${name}\n\n来源：外部 .video 模板 ${folder}。\n\n目标：填写本次使用的人物、口播、个人信息和画面文字。\n\n模板目录：videos/${folder}/\n${setupSteps}\n`);
         await fs.writeFile(path.join(productionDir, 'TREATMENT.md'), '# 制作方案\n\n沿用模板的画面与时间轴，填写本次内容调整。\n');
         await fs.writeFile(path.join(productionDir, 'PROGRESS.md'), `# 制作进度\n\n${importedAt} 导入模板 ${folder}；尚未安装依赖、准备素材或渲染。\n`);
         upsertProduction(catalog, {
@@ -801,7 +806,7 @@ export async function unpackVideo(config, { file, slug } = {}, deps = {}) {
             }
         }
     }
-    return { command: 'video:unpack', slug: name, video: folder, dir: rel(config, packageDir), title: manifest.title || name, files: files.length, sha256, importedAt, installed: false };
+    return { command: 'video:unpack', slug: name, video: folder, dir: rel(config, packageDir), title: manifest.title || name, engine: manifest.engine || null, files: files.length, sha256, importedAt, installed: false };
 }
 
 // ---------- Template editor operations ----------

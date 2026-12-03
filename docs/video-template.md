@@ -107,9 +107,9 @@ node cli/remake.js video:list my-template
 
 导入新建 `productions/my-template/`，包含 `BRIEF.md`、`TREATMENT.md`、`PROGRESS.md`、`assets/`、`drafts/` 和 `videos/<id>-vN/`；台账记录原包 SHA-256、导入时间和包名，不复制参考原片，也不自动绑定包内来源链接。导入本身不安装依赖、不运行包内脚本。模板包内容保持原样。
 
-导入支持 `video-package@1` + `video-template@1`，顶层目录须为 `<id>-vN`，包内须有 `package.json`、`package-lock.json`，HyperFrames 必须与工作区锁定版本一致，并提供 `inputs`、`build`、`compose`、`render` 脚本。压缩文件最多 100 MiB，解压后最多 512 MiB、单项最多 128 MiB、条目最多 10000 个；损坏包、路径越界、符号链接、文件名冲突、安装产物和缓存会被拒绝。校验失败不创建项目，落地失败清理本次目录。
+导入支持 `video-package@1` + `video-template@1`，顶层目录须为 `<id>-vN`，包内须有 `package.json`：HyperFrames 模板须同时带有 `package-lock.json`、锁定与工作区一致的 HyperFrames 版本并提供 `inputs`、`build`、`compose`、`render` 脚本；`film@1` 模板零 npm 依赖，不要求 `package-lock.json`（不能声明 HyperFrames 依赖），须提供 `check` 和调用 `tools/render.mjs` 或 `tools/template-render.mjs` 的 `render` 脚本。压缩文件最多 100 MiB，解压后最多 512 MiB、单项最多 128 MiB、条目最多 10000 个；损坏包、路径越界、符号链接、文件名冲突、安装产物和缓存会被拒绝。校验失败不创建项目，落地失败清理本次目录。
 
-进入导入后的包目录，运行 `npm ci`、`npm run inputs -- --init`、`npm run build`，按 `SCRIPT.md` 准备素材并填写 `inputs.json`。运行 `npm run inputs` 通过后，回到工作区：
+进入导入后的包目录，运行 `npm ci`（`film@1` 模板无需 `npm ci`）、`npm run inputs -- --init`、`npm run build`，按 `SCRIPT.md` 准备素材并填写 `inputs.json`。运行 `npm run inputs` 通过后，回到工作区：
 
 ```bash
 node cli/remake.js video:render my-template

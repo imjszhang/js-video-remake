@@ -4,6 +4,7 @@
 
 ## 未发布
 
+- 修复 `video:unpack` 与网页「导入模板」校验：导入零依赖的 `film@1` `.video` 模板时不再强制要求 `package-lock.json`，同时仍校验其不包含 HyperFrames 依赖并具备合法的 `render` 脚本。
 - 将 Agent 运行库更新到基于 npm `0.3.1` 的本地包，保留 Claude 系统启动入口的兼容修复。
 
 ## 0.4.0 — 2026-12-02

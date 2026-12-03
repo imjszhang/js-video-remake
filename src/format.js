@@ -387,7 +387,10 @@ export function printHuman(result, write = (line) => process.stdout.write(`${lin
     if (data?.command === 'video:unpack') {
         write(`已导入模板并创建制作 ${data.slug}: ${data.dir}（${data.files} 个文件）`);
         write('放映室已可查看项目；准备素材并渲染后才能播放。');
-        write(`下一步进入 ${data.dir}，运行 npm ci、npm run inputs -- --init、npm run build，按 SCRIPT.md 录制。`);
+        const nextCmd = data.engine === 'film@1'
+            ? 'npm run inputs -- --init、npm run build'
+            : 'npm ci、npm run inputs -- --init、npm run build';
+        write(`下一步进入 ${data.dir}，运行 ${nextCmd}，按 SCRIPT.md 录制。`);
         write(`素材检查通过后，在工作区运行 remake video:render ${data.slug}，再运行 remake video:import ${data.slug} 登记成片。`);
         return;
     }
