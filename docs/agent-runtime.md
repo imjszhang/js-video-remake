@@ -1,6 +1,6 @@
 # Agent 执行
 
-本项目通过 `js-agent-runtime` 调用本机 Agent CLI，记录任务输入、执行结果和日志。当前锁定本仓 `vendor/` 中的 `0.2.3-mcp.2` 本地打包版本，包含显式 MCP 接入接口，尚未发布到 npm；`npm ci` 从锁文件和仓内包复现安装。Node.js 要求为 22.15.0 或更新版本；DeepSeek Harness `@deepseek-ai/dsh@0.2.1-rc.2` 已作为项目依赖锁定，`npm ci` 会安装到本项目 `node_modules/.bin/dsh`。Claude Code `2.1.321`、Codex CLI `0.169.0` 也作为项目依赖精确锁定，统一由 `npm ci` 安装。
+本项目通过 `js-agent-runtime` 调用本机 Agent CLI，记录任务输入、执行结果和日志。当前锁定本仓 `vendor/` 中基于 npm `0.3.1` 打包的 `0.3.1-local.1`，保留 Claude 系统启动入口兼容补丁和显式 MCP 接入接口；`npm ci` 从锁文件和仓内包复现安装。Node.js 要求为 22.15.0 或更新版本；DeepSeek Harness `@deepseek-ai/dsh@0.2.1-rc.2` 已作为项目依赖锁定，`npm ci` 会安装到本项目 `node_modules/.bin/dsh`。Claude Code `2.1.321`、Codex CLI `0.169.0` 也作为项目依赖精确锁定，统一由 `npm ci` 安装。
 
 ## 执行器版本与升级
 

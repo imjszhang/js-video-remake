@@ -1,7 +1,5 @@
-# 本地 Agent runtime 包
+# 本地依赖包
 
-项目使用 `js-agent-runtime-0.2.3-mcp.2.tgz`。它基于 `0.2.3-mcp.1`，增加系统 Claude 包装入口的兼容修复：`claude-config` 版本检查保留启动 HOME，继续用临时 `CLAUDE_CONFIG_DIR` 隔离配置。其他认证模式保持原行为。
+当前依赖 `js-agent-runtime-0.3.1-local.1.tgz` 基于 npm `js-agent-runtime@0.3.1`。它保留 `claude-config` 的系统入口兼容修复。版本检查使用启动时的 HOME 定位 Claude 安装，并通过临时 `CLAUDE_CONFIG_DIR` 隔离配置。
 
-`js-agent-runtime-metadata.patch` 记录该次逻辑差异；包内 package.json、运行时版本常量和 MCP 版本标识同步为 `0.2.3-mcp.2`。旧包保留用于复核基线，不再是当前依赖。
-
-更新此包后需同步根依赖声明与锁文件，用 `npm ci` 安装，并运行 `npm test`。`test/agent-system-entry.test.js` 验证系统包装脚本在安装更新后仍能被版本检查调用，不需要固化版本路径。
+重新打包时，从 npm 下载基准版本，解包后在包根目录应用 `patch -p1 < js-agent-runtime-metadata.patch`，同步修改包版本与 `dist/plan.js`、`dist/plan.d.ts` 中的运行时版本，再将 `package/` 打成归档并更新锁文件。历史归档保留用于复核。
