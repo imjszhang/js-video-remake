@@ -536,7 +536,7 @@ $('#production-form').addEventListener('submit', async event => {
     try {
         const result = await api('/start', { referenceId: state.production.id, slug: $('#production-slug').value.trim() });
         $('#production-dialog').close();
-        notify(`制作 ${result.production.slug} 已创建。`, false, { text: '进入制作 →', href: projectUrl(result.production.slug) });
+        notify(`制作「${result.production.title || result.production.slug}」已创建。`, false, { text: '进入制作 →', href: projectUrl(result.production.slug) });
         await loadReferences();
     } catch (error) { setStatus('#production-status', error.message, true); }
     finally { state.productionBusy = false; controls.forEach(item => { item.disabled = false; }); }

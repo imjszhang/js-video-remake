@@ -5,14 +5,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appError } from './errors.js';
 import { openProduction } from './start.js';
-import { findReference, readCatalog, upsertProduction, writeCatalog } from './catalog.js';
+import { findReference, readCatalog, upsertProduction, withCatalogTransaction } from './catalog.js';
+import { createProductionIdentity, writeProductionIdentity } from './production-identity.js';
 import { readSource } from './bind.js';
 import { compositionHtml, parseFrameOptions } from './production-template.js';
 import { precheckComposition } from './precheck.js';
 import { probeMedia } from './compare.js';
 import { rendererEnvironment, runFixedCommand } from './repro/render.js';
 import { readZip, writeZip } from './zip.js';
-import { assertSlug, emptyCatalog } from './schema.js';
+import { assertSlug } from './schema.js';
 import { readTemplateStyle, saveTemplateStyle } from './template-style.js';
 import { templateCaptionRows, mergeTemplateCaptionRows, validateEditedCaptionRows, captionRevision } from './template-captions.js';
 import { buildPromptScript, renderPromptScript, PROMPT_FORMATS } from './template-prompt.js';
@@ -239,7 +240,7 @@ export async function newVideo(config, { slug, name, width, height, fps, duratio
     const frame = parseFrameOptions({ width, height, fps, duration });
     const output = `renders/${target}.mp4`;
     const source = { ...(await sourceInfo(config, production)), forkedFrom: null };
-    const title = `${production.slug} ${target}`;
+    const title = `${production.title || production.slug} ${target}`;
     if (engine === 'film') {
         const scaffold = await scaffoldFilmPackage(pkgDir, { name: `${production.slug}-${target}`.replace(/-v\d+$/, ''), title, frame, output, source });
         const manifest = filmVideoManifest({ id: `${production.slug}-${target}`, version: videoVersion(target), title, frame, output, source });
@@ -429,17 +430,18 @@ export async function importVideo(config, { slug, name, force = false } = {}, de
     };
     await fs.writeFile(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
 
-    const catalog = await readCatalog(config.catalogPath);
-    const entry = catalog.productions.find((item) => item.slug === pkg.production.slug);
-    const descriptor = { version: pkg.name, label: manifest.title, dir: rel(config, draftDir), manifest: 'MANIFEST.json' };
-    const drafts = entry.drafts && typeof entry.drafts === 'object' ? { ...entry.drafts } : {};
-    if (!drafts.dir) Object.assign(drafts, descriptor);
-    else if (drafts.version !== pkg.name) {
-        drafts.versions = [...(Array.isArray(drafts.versions) ? drafts.versions : []).filter((item) => item.version !== pkg.name), descriptor];
-    }
-    drafts.activeVersion = pkg.name;
-    upsertProduction(catalog, { slug: entry.slug, drafts });
-    await writeCatalog(config.catalogPath, catalog);
+    await withCatalogTransaction(config.catalogPath, catalog => {
+        const entry = catalog.productions.find((item) => item.slug === pkg.production.slug);
+        if (!entry) throw appError('NOT_FOUND', `未找到制作项目: ${pkg.production.slug}`);
+        const descriptor = { version: pkg.name, label: manifest.title, dir: rel(config, draftDir), manifest: 'MANIFEST.json' };
+        const drafts = entry.drafts && typeof entry.drafts === 'object' ? { ...entry.drafts } : {};
+        if (!drafts.dir) Object.assign(drafts, descriptor);
+        else if (drafts.version !== pkg.name) {
+            drafts.versions = [...(Array.isArray(drafts.versions) ? drafts.versions : []).filter((item) => item.version !== pkg.name), descriptor];
+        }
+        drafts.activeVersion = pkg.name;
+        upsertProduction(catalog, { slug: entry.slug, drafts });
+    });
     return {
         command: 'video:import', slug: pkg.production.slug, video: pkg.name, reimport: Boolean(previous), renderVerified: verified,
         draft: rel(config, path.join(draftDir, file)), treeHash: sourceHash, duration: probe.duration, frames: probe.frames,
@@ -620,8 +622,6 @@ export async function packVideo(config, { slug, name, out, force = false } = {},
     const templatesDir = path.join(config.workspace, 'deliverables', pkg.production.slug, 'templates');
     let registered = false;
     if (target.startsWith(`${templatesDir}${path.sep}`)) {
-        const catalog = await readCatalog(config.catalogPath);
-        const entry = catalog.productions.find((item) => item.slug === pkg.production.slug);
         const frame = pkg.manifest.frame || {};
         const record = {
             file: rel(config, target), video: pkg.name, ...(pkg.lineage ? { lineage: pkg.lineage } : {}), title: pkg.manifest.title || top, summary: template.summary || null,
@@ -630,9 +630,12 @@ export async function packVideo(config, { slug, name, out, force = false } = {},
             width: frame.width ?? null, height: frame.height ?? null, duration: frame.frames && frame.fps ? +(frame.frames / frame.fps).toFixed(3) : null,
             bytes: zip.length, contentHash, packedAt: manifest.packed.packedAt,
         };
-        const templates = (Array.isArray(entry.templates) ? entry.templates : []).filter((item) => item.file !== record.file && item.video !== record.video);
-        upsertProduction(catalog, { slug: entry.slug, templates: [...templates, record] });
-        await writeCatalog(config.catalogPath, catalog);
+        await withCatalogTransaction(config.catalogPath, catalog => {
+            const entry = catalog.productions.find((item) => item.slug === pkg.production.slug);
+            if (!entry) throw appError('NOT_FOUND', `未找到制作项目: ${pkg.production.slug}`);
+            const templates = (Array.isArray(entry.templates) ? entry.templates : []).filter((item) => item.file !== record.file && item.video !== record.video);
+            upsertProduction(catalog, { slug: entry.slug, templates: [...templates, record] });
+        });
         registered = true;
     }
     return {
@@ -740,73 +743,67 @@ export async function unpackVideo(config, { file, slug } = {}, deps = {}) {
         buffer = buffer.subarray(0, offset);
     } finally { await handle.close(); }
     const { folder, manifest, files } = await inspectTemplate(buffer);
-    const name = assertSlug(slug === undefined ? manifest.id : slug);
-    const importedAt = (deps.now?.() ?? new Date()).toISOString();
+    const templateTitle = typeof manifest.title === 'string' ? manifest.title.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200) : '';
+    const identity = createProductionIdentity(slug === undefined ? templateTitle || manifest.id.slice(0, 200) : slug,
+        { now: deps.now?.() ?? new Date() });
+    const name = identity.slug;
+    const importedAt = identity.createdAt;
     const sha256 = createHash('sha256').update(buffer).digest('hex');
     const productionDir = path.join(config.workspace, 'productions', name);
     const packageDir = path.join(productionDir, 'videos', folder);
-    await fs.mkdir(path.dirname(config.catalogPath), { recursive: true });
-    const lockPath = `${config.catalogPath}.template-import.lock`;
-    let lock;
-    try { lock = await fs.open(lockPath, 'wx'); }
-    catch (error) {
-        if (error.code === 'EEXIST') throw appError('ALREADY_EXISTS', '另一个模板正在导入，请稍后重试。');
-        throw error;
-    }
     let created = false;
-    let catalogTempDir;
     try {
-        let catalog;
-        try { await fs.access(config.catalogPath); catalog = await readCatalog(config.catalogPath); }
-        catch (error) { if (error.code !== 'ENOENT') throw error; catalog = emptyCatalog(); }
-        if (catalog.productions.some(entry => entry.slug.toLowerCase() === name.toLowerCase())) {
-            throw appError('ALREADY_EXISTS', `制作 ${name} 已存在，请指定新的制作标识。`);
-        }
-        const parent = path.dirname(productionDir);
-        await fs.mkdir(parent, { recursive: true });
-        if (await fs.realpath(parent) !== path.join(await fs.realpath(config.workspace), 'productions')) throw appError('VIDEO_INVALID', 'productions 目录不能是符号链接。');
-        try { await fs.mkdir(productionDir); created = true; }
-        catch (error) {
-            if (error.code === 'EEXIST') throw appError('ALREADY_EXISTS', `制作目录 ${name} 已存在，不能覆盖。`);
-            throw error;
-        }
-        for (const sub of ['assets', 'drafts', 'videos']) await fs.mkdir(path.join(productionDir, sub));
-        await fs.mkdir(packageDir);
-        for (const [relative, entry] of files) {
-            const target = path.join(packageDir, relative);
-            await fs.mkdir(path.dirname(target), { recursive: true });
-            await fs.writeFile(target, entry.data, { flag: 'wx', mode: (entry.mode & 0o111) ? 0o755 : 0o644 });
-        }
-        const film = manifest.engine === FILM_ENGINE;
-        const setupSteps = film
-            ? '先在模板目录运行 npm run inputs -- --init、npm run build，按 SCRIPT.md 准备素材。'
-            : '先在模板目录运行 npm ci、npm run inputs -- --init、npm run build，按 SCRIPT.md 准备素材。';
-        await fs.writeFile(path.join(productionDir, 'BRIEF.md'), `# ${name}\n\n来源：外部 .video 模板 ${folder}。\n\n目标：填写本次使用的人物、口播、个人信息和画面文字。\n\n模板目录：videos/${folder}/\n${setupSteps}\n`);
-        await fs.writeFile(path.join(productionDir, 'TREATMENT.md'), '# 制作方案\n\n沿用模板的画面与时间轴，填写本次内容调整。\n');
-        await fs.writeFile(path.join(productionDir, 'PROGRESS.md'), `# 制作进度\n\n${importedAt} 导入模板 ${folder}；尚未安装依赖、准备素材或渲染。\n`);
-        upsertProduction(catalog, {
-            slug: name, dir: rel(config, productionDir), title: typeof manifest.title === 'string' ? manifest.title : name,
-            referenceIds: [], status: 'commissioned', deliverable: null,
-            templateImport: { video: folder, sha256, importedAt, files: files.length },
-        });
-        catalogTempDir = await fs.mkdtemp(path.join(path.dirname(config.catalogPath), '.template-catalog-'));
-        const catalogTemp = path.join(catalogTempDir, 'catalog.json');
-        await writeCatalog(catalogTemp, catalog);
-        await fs.rename(catalogTemp, config.catalogPath);
-        created = false;
-    } finally {
-        try {
-            if (created) await fs.rm(productionDir, { recursive: true, force: true });
-        } finally {
-            try {
-                if (catalogTempDir) await fs.rm(catalogTempDir, { recursive: true, force: true });
-            } finally {
-                try { await lock.close(); }
-                finally { await fs.rm(lockPath, { force: true }); }
+        await withCatalogTransaction(config.catalogPath, async catalog => {
+            if (slug !== undefined && catalog.productions.some(entry => !entry.id && entry.slug === identity.title)) {
+                throw appError('ALREADY_EXISTS', `旧制作 ${identity.title} 已存在，请指定新的制作名称。`);
             }
-        }
+            if (slug !== undefined && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(identity.title)
+                && !catalog.productions.some(entry => entry.id && entry.slug === identity.title)) {
+                try {
+                    await fs.lstat(path.join(config.workspace, 'productions', identity.title));
+                    throw appError('ALREADY_EXISTS', `制作目录 ${identity.title} 已存在，不能覆盖。`);
+                } catch (error) { if (error.code !== 'ENOENT') throw error; }
+            }
+            if (catalog.productions.some(entry => entry.id === identity.id || entry.slug === name)) {
+                throw appError('ALREADY_EXISTS', '新制作编号已存在，请重新创建。');
+            }
+            const parent = path.dirname(productionDir);
+            await fs.mkdir(parent, { recursive: true });
+            if (await fs.realpath(parent) !== path.join(await fs.realpath(config.workspace), 'productions')) throw appError('VIDEO_INVALID', 'productions 目录不能是符号链接。');
+            try { await fs.mkdir(productionDir); created = true; }
+            catch (error) {
+                if (error.code === 'EEXIST') throw appError('ALREADY_EXISTS', `制作目录 ${name} 已存在，不能覆盖。`);
+                throw error;
+            }
+            for (const sub of ['assets', 'drafts', 'videos']) await fs.mkdir(path.join(productionDir, sub));
+            await writeProductionIdentity(productionDir, identity);
+            await fs.mkdir(packageDir);
+            for (const [relative, entry] of files) {
+                const target = path.join(packageDir, relative);
+                await fs.mkdir(path.dirname(target), { recursive: true });
+                await fs.writeFile(target, entry.data, { flag: 'wx', mode: (entry.mode & 0o111) ? 0o755 : 0o644 });
+            }
+            const film = manifest.engine === FILM_ENGINE;
+            const setupSteps = film
+                ? '先在模板目录运行 npm run inputs -- --init、npm run build，按 SCRIPT.md 准备素材。'
+                : '先在模板目录运行 npm ci、npm run inputs -- --init、npm run build，按 SCRIPT.md 准备素材。';
+            await fs.writeFile(path.join(productionDir, 'BRIEF.md'), `# ${identity.title}\n\n制作编号：${name}\n\n来源：外部 .video 模板 ${folder}。\n\n目标：填写本次使用的人物、口播、个人信息和画面文字。\n\n模板目录：videos/${folder}/\n${setupSteps}\n`);
+            await fs.writeFile(path.join(productionDir, 'TREATMENT.md'), '# 制作方案\n\n沿用模板的画面与时间轴，填写本次内容调整。\n');
+            await fs.writeFile(path.join(productionDir, 'PROGRESS.md'), `# 制作进度\n\n${importedAt} 导入模板 ${folder}；尚未安装依赖、准备素材或渲染。\n`);
+            upsertProduction(catalog, {
+                ...identity, dir: rel(config, productionDir),
+                referenceIds: [], status: 'commissioned', deliverable: null,
+                templateImport: { video: folder, sha256, importedAt, files: files.length },
+            });
+        }, { create: true });
+        created = false;
+    } catch (error) {
+        if (error.catalogCommitted) created = false;
+        throw error;
+    } finally {
+        if (created) await fs.rm(productionDir, { recursive: true, force: true });
     }
-    return { command: 'video:unpack', slug: name, video: folder, dir: rel(config, packageDir), title: manifest.title || name, engine: manifest.engine || null, files: files.length, sha256, importedAt, installed: false };
+    return { command: 'video:unpack', id: identity.id, slug: name, video: folder, dir: rel(config, packageDir), title: identity.title, engine: manifest.engine || null, files: files.length, sha256, importedAt, installed: false };
 }
 
 // ---------- Template editor operations ----------

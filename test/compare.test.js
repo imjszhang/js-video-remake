@@ -223,8 +223,8 @@ test('overlapping builds reserve different versions and an older completion pres
 
 test('simultaneous completions wait for the short publication lock and keep the greatest version', async (t) => {
     const f = await fixture(t);
-    const lock = `${f.config.catalogPath}.compare-lock`;
-    await fs.mkdir(lock);
+    const lock = `${f.config.catalogPath}.lock`;
+    await fs.writeFile(lock, 'test owner');
     let exportsDone = 0;
     let notifyExports;
     const bothExported = new Promise((resolve) => { notifyExports = resolve; });
@@ -238,7 +238,7 @@ test('simultaneous completions wait for the short publication lock and keep the 
     const second = compareProduction(f.config, f.options, f.deps);
     await bothExported;
     assert.equal((await readCatalog(f.config.catalogPath)).productions[0].comparison, undefined);
-    await fs.rmdir(lock);
+    await fs.unlink(lock);
     const results = await Promise.all([first, second]);
     assert.deepEqual(results.map((result) => result.version).sort(), ['v1', 'v2']);
     assert.equal((await readCatalog(f.config.catalogPath)).productions[0].comparison.version, 'v2');

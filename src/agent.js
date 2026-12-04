@@ -3,6 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import { assertProductionTitle, createProductionIdentity } from './production-identity.js';
 import * as runtime from 'js-agent-runtime';
 import { loadAgentConfig, selectAgentTarget, agentStorageRoot } from './agent-config.js';
 import { combineAgent } from './template-agent-selection.js';
@@ -191,7 +192,7 @@ async function ensureRunProduction(config, options, { write = false, runId = '' 
     if (options.production !== undefined && options.production !== slug) {
         throw appError('INVALID_INPUT', '--as 与 --production 不是同一个制作。');
     }
-    const name = assertSlug(slug);
+    const name = assertProductionTitle(slug);
     const catalogPath = config.catalogPath || path.join(config.workspace, 'catalog.json');
     let catalog;
     try { catalog = await readCatalog(catalogPath); }
@@ -208,17 +209,18 @@ async function ensureRunProduction(config, options, { write = false, runId = '' 
         if (!(existing.referenceIds || []).includes(ref.id)) {
             throw appError('ALREADY_EXISTS', `制作 ${name} 已经绑定了别的参考，不能当作这次的新项目。`);
         }
-        return { ...options, production: name, referenceId: ref.id, openedProduction: false, pendingProduction: false };
+        return { ...options, production: existing.slug, referenceId: ref.id, openedProduction: false, pendingProduction: false };
     }
     if (!write) {
-        return { ...options, production: name, referenceId: ref.id, openedProduction: false, pendingProduction: true };
+        // A plan is read-only. This preview ID is not reserved; run allocates its own ID.
+        return { ...options, production: createProductionIdentity(name).id, productionTitle: name, referenceId: ref.id, openedProduction: false, pendingProduction: true };
     }
-    await startProduction({ ...config, catalogPath }, { refId: ref.id, slug: name });
+    const { production } = await startProduction({ ...config, catalogPath }, { refId: ref.id, title: name });
     if (runId) {
         const note = `\n${localStamp()} 开项：运行 ${runId} 已绑定参考 ${ref.id}。这一轮的状态写在 agent-activity.json，中止后用 agent:run --continue ${runId} 接着做。\n`;
-        await fs.appendFile(path.join(config.workspace, 'productions', name, 'PROGRESS.md'), note);
+        await fs.appendFile(path.join(config.workspace, production.dir, 'PROGRESS.md'), note);
     }
-    return { ...options, production: name, referenceId: ref.id, openedProduction: true, pendingProduction: false };
+    return { ...options, production: production.slug, productionTitle: production.title, referenceId: ref.id, openedProduction: true, pendingProduction: false };
 }
 
 const AUTO_CONTEXT = new Set(['AGENTS.md', 'README.md']);
@@ -384,6 +386,8 @@ async function buildPlan(config, options, runId = 'preview') {
         '如缺少工具、素材或证据，请明确报告。完成时说明修改、验证结果和未完成事项。',
         hubPlan ? '本次运行已加载项目 comfy-hub MCP 服务，连接由运行器提供。通过该服务操作 ComfyUI，沿用项目设备令牌的服务与权限限制。不要读取或输出令牌及客户端私有配置；Hub 文件上传和下载可用 node scripts/mcp-hub-files.js，它会读取项目 Hub 设置，并使用出片任务的代理。' : '',
         production ? `本次制作: ${production}` : '',
+        options.productionTitle ? `制作名称: ${options.productionTitle}` : '',
+        options.pendingProduction ? '以上编号仅用于预览，尚未创建或保留；实际运行时返回正式制作编号。' : '',
         production ? checkpointPrompt(production, timeout(options.timeoutMs, settings.timeoutMs), referenceId, Boolean(options.pendingProduction), engine) : '',
         ...[...files.values()].map(file => `\n--- 项目输入 ${file.path} (sha256:${file.sha256}) ---\n${file.content}\n--- 输入结束 ---`),
         mediaAuthorization(config, Boolean(hubPlan)),
@@ -403,7 +407,7 @@ async function buildPlan(config, options, runId = 'preview') {
     const storageRoot = agentStorageRoot({ ...config, workspace: root });
     return {
         schemaVersion: 1, workspace: root, production, productionDir, referenceId, pendingProduction: Boolean(options.pendingProduction),
-        openedProduction: Boolean(options.openedProduction),
+        openedProduction: Boolean(options.openedProduction), productionTitle: options.productionTitle || null,
         activityInstruction: (followUpText || options.previousInstruction || instruction).trim(),
         continuedFrom: options.continuedFrom || null, target, enabled,
         configPath: settings.configPath, storageRoot, instruction,

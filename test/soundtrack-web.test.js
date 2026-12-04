@@ -6,7 +6,7 @@ import path from 'node:path';
 import { once } from 'node:events';
 import { createWebServer, WEB_ASSETS } from '../src/web-server.js';
 import { importReference } from '../src/references.js';
-import { startProduction } from '../src/start.js';
+import { legacyProduction } from './helpers.js';
 import { newVideo } from '../src/videos.js';
 
 function syntheticBeatPcm({ duration = 4, bpm = 120, dropAt = 1, sampleRate = 22050 } = {}) {
@@ -43,7 +43,7 @@ async function serverFixture(t) {
     };
     const imported = await importReference(config, { file: mediaFile, id: 'clip', title: '测试原片' });
     const refId = imported.references[0].id;
-    await startProduction(config, { refId, slug: 'demo' });
+    await legacyProduction(root, 'demo', refId);
     await newVideo(config, { slug: 'demo', name: 'film-v1', engine: 'film', width: 720, height: 1280, fps: 30, duration: 4 });
 
     const pcm = syntheticBeatPcm();

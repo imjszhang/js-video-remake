@@ -121,6 +121,44 @@ test('workflow save writes only canonical validated configuration and supports s
     assert.equal(await fs.readFile(outside, 'utf8'), '{}');
 });
 
+test('new reproduction names accept Chinese while later operations use the returned permanent ID', async t => {
+    const production = 'p-550e8400-e29b-41d4-a716-446655440000';
+    const calls = [];
+    const f = await fixture(t, {
+        executeRepro: async (_config, action, subject, options) => {
+            calls.push({ action, subject, options });
+            return { command: `repro:${action}`, run: { production, status: 'prepared' } };
+        },
+    });
+    const options = { as: '  中文 产品介绍  ', ref: 'youtube-reference', specValue: { title: '独立任务' }, inputValues: {} };
+    for (const as of ['', 'line\nbreak', 'x'.repeat(201)]) {
+        assert.equal((await f.post('/api/repro/jobs', { action: 'generate', subject: 'method@1', options: { ...options, as } })).status, 400);
+    }
+    assert.equal((await f.post('/api/repro/jobs', { action: 'generate', subject: 'method@1', options: { ...options, ref: '中文参考' } })).status, 400);
+    assert.equal((await f.post('/api/repro/jobs', { action: 'extract', subject: 'fixture', options: { name: '中文配方', version: 1 } })).status, 400);
+    assert.equal((await f.post('/api/repro/jobs', { action: 'publish', subject: 'method@1', options: { production: '中文制作' } })).status, 400);
+    assert.equal(calls.length, 0);
+    const response = await f.post('/api/repro/jobs', { action: 'generate', subject: 'method@1', options });
+    assert.equal(response.status, 202);
+    const { id } = await response.json();
+    let job;
+    for (let i = 0; i < 30; i++) {
+        job = await (await fetch(`${f.base}/api/repro/jobs/${id}`)).json();
+        if (job.status !== 'running') break;
+        await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    assert.equal(job.status, 'completed');
+    assert.equal(calls[0].options.as, '中文 产品介绍');
+    assert.equal(job.result.run.production, production);
+    const detail = await fetch(`${f.base}/api/repro/runs/${job.result.run.production}`);
+    assert.equal(detail.status, 200);
+    assert.equal((await detail.json()).run.production, production);
+    assert.equal((await fetch(`${f.base}/api/repro/runs/${encodeURIComponent(calls[0].options.as)}`)).status, 400);
+    const run = await f.post('/api/repro/jobs', { action: 'run', subject: job.result.run.production });
+    assert.equal(run.status, 202);
+    assert.equal(calls.at(-1).subject, production);
+});
+
 test('managed render, repair and recovery delegate to workflow and preserve structured failure details', async t => {
     const called = [];
     const f = await fixture(t, { executeRepro: async (_config, action, subject, options) => {

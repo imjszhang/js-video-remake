@@ -8,6 +8,23 @@ test('rejects an unknown command', () => {
     assert.throws(() => parseArgv(['explode']), (error) => error.code === 'INVALID_INPUT');
 });
 
+test('new production output uses its permanent ID in the next command, while keeping its title readable', () => {
+    const id = 'p-550e8400-e29b-41d4-a716-446655440000';
+    const lines = [];
+    printHuman({ ok: true, data: { command: 'start', production: {
+        id, slug: id, title: '我的 产品介绍', dir: `productions/${id}`, referenceIds: ['local-demo'],
+    } } }, line => lines.push(line));
+    assert.ok(lines.includes('已创建制作: 我的 产品介绍'));
+    assert.ok(lines.includes(`项目编号: ${id}`));
+    assert.ok(lines.includes(`下一步: remake video:new ${id}`));
+    const legacy = [];
+    printHuman({ ok: true, data: { command: 'get', kind: 'production', production: {
+        slug: 'legacy-film', dir: 'productions/legacy-film', status: 'commissioned', referenceIds: [],
+    } } }, line => legacy.push(line));
+    assert.ok(legacy.includes('legacy-film  commissioned'));
+    assert.ok(legacy.includes('目录: productions/legacy-film'));
+});
+
 test('rejects the removed hypit command', () => {
     assert.throws(() => parseArgv(['hypit', '--', 'plan', 'runs/a.svrun']), (error) => error.code === 'INVALID_INPUT');
     assert.equal(parseArgv(['--help']).help, true);

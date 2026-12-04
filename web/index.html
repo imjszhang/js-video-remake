@@ -54,8 +54,8 @@
               <button id="import-toggle" type="button" class="btn btn-ghost" aria-expanded="false" aria-controls="import-form">＋ 导入模板</button>
               <form id="import-form" hidden>
                   <label for="import-file">模板文件（.video） <input id="import-file" type="file" accept=".video" required aria-describedby="import-help"></label>
-                  <label for="import-slug">制作标识（选填）<input id="import-slug" type="text" placeholder="例如 my-first-video" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="100" autocomplete="off" aria-describedby="import-help"></label>
-                  <p id="import-help">文件不超过 100 MiB。制作标识使用小写字母、数字和连字符，留空使用模板默认名称；重复导入时换一个标识。</p>
+                  <label for="import-slug">制作名称（选填）<input id="import-slug" type="text" placeholder="例如 我的产品介绍" maxlength="100" autocomplete="off" aria-describedby="import-help"></label>
+                  <p id="import-help">文件不超过 100 MiB。名称可用中文，留空沿用模板名称。每次导入都会创建一份有独立编号的新制作。</p>
                   <div class="import-actions"><button id="import-submit" type="submit" class="btn btn-primary">导入并创建项目</button><span id="import-status" role="status" aria-live="polite"></span></div>
               </form>
             </article>
@@ -67,7 +67,7 @@
       <div id="loading" class="loading"><span class="live-dot"></span> 正在加载本地作品</div>
       <section id="project-view" hidden aria-label="当前项目">
         <div class="project-header">
-          <div class="project-identity"><p id="project-kicker" class="eyebrow"></p><h2 id="project-title"></h2></div>
+          <div class="project-identity"><p id="project-kicker" class="eyebrow"></p><h2 id="project-title"></h2><p class="project-number"><span>编号</span><code id="project-id"></code><button type="button" id="copy-project-id" class="btn btn-small">复制编号</button></p></div>
           <div class="project-actions"><span id="project-status" class="status-badge"></span><details class="project-menu"><summary aria-label="更多项目操作" title="更多项目操作">⋯</summary><div class="project-menu-panel"><button type="button" id="archive-project">归档项目</button></div></details></div>
         </div>
         <section id="agent-console" class="agent-console" hidden aria-label="Agent 监视">

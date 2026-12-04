@@ -10,7 +10,7 @@ import { printHuman } from '../src/format.js';
 import { encodeMidi } from '../src/soundtrack/midi.js';
 import { compileScore, scoreToMidiTracks, synthesizeScore, encodeStereoWav } from '../src/soundtrack/synth.js';
 import { buildVoiceDuckingFilter, buildMasterFilter } from '../src/soundtrack/mix.js';
-import { downloadedVideo, run, tempWorkspace } from './helpers.js';
+import { downloadedVideo, legacyProduction, run, tempWorkspace } from './helpers.js';
 
 const execFileAsync = promisify(execFile);
 const exec = (argv, env, deps) => execute(parseArgv(argv), env, deps);
@@ -18,7 +18,7 @@ const exec = (argv, env, deps) => execute(parseArgv(argv), env, deps);
 async function setupProductionWithListen(t) {
     const workspace = await tempWorkspace(t, { videos: { abcdefghijk: downloadedVideo() } });
     await run(['bind', 'abcdefghijk'], workspace.env);
-    await run(['start', 'youtube-abcdefghijk', '--as', 'demo'], workspace.env);
+    await legacyProduction(workspace.directory);
     const listenDir = path.join(workspace.directory, 'references/youtube-abcdefghijk/listen');
     await fs.mkdir(listenDir, { recursive: true });
     await fs.writeFile(path.join(listenDir, 'audio.json'), `${JSON.stringify({

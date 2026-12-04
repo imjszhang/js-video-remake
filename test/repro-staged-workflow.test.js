@@ -123,7 +123,7 @@ test('staged generation rechecks changed sources, keeps self checks separate and
     const prepared = await f.generate();
     assert.equal(prepared.run.schema, 'video-remake.reproduction-run@3');
     assert.equal(prepared.run.attempts.length, 0);
-    const submitted = await f.execute('run', 'staged-trial');
+    const submitted = await f.execute('run', f.productionId('staged-trial'));
     assert.equal(submitted.run.status, 'external-review');
     assert.equal(submitted.run.attempts.length, 1);
     assert.equal(submitted.run.finalSubmissions.length, 1);
@@ -136,7 +136,7 @@ test('staged generation rechecks changed sources, keeps self checks separate and
         assert.equal(stage.sourceTreeHash, source);
     }
     assert.ok(f.previews.filter(preview => preview.stageId === 'prototypes').length > 1, 'prototype evidence is renewed after downstream source changes');
-    const reviewed = await f.execute('judge', 'staged-trial');
+    const reviewed = await f.execute('judge', f.productionId('staged-trial'));
     assert.equal(reviewed.run.status, 'passed');
     assert.equal(reviewed.run.reviewSource.votes.length, 2);
     const reviewers = f.calls.filter(call => call.role === 'reviewer');
@@ -147,15 +147,15 @@ test('staged generation rechecks changed sources, keeps self checks separate and
 
 test('a single-shot operation stops after its scope and cannot turn a pending narrow preview into whole-stage evidence', async t => {
     const f = await stagedFixture(t); await f.generate();
-    await f.execute('run', 'staged-trial', { step: true });
-    const partial = await f.execute('run', 'staged-trial', { shot: 'shot-01' });
+    await f.execute('run', f.productionId('staged-trial'), { step: true });
+    const partial = await f.execute('run', f.productionId('staged-trial'), { shot: 'shot-01' });
     assert.equal(f.previews.length, 1);
     assert.notEqual(partial.run.stageState.stages.find(stage => stage.id === 'prototypes').status, 'evidence-complete');
     assert.deepEqual(partial.run.stageSubmissions.at(-1).shotIds, ['shot-01']);
     assert.equal(partial.run.attempts.length, 0);
-    await f.execute('render', 'staged-trial', { stage: 'prototypes', shot: 'shot-02' });
+    await f.execute('render', f.productionId('staged-trial'), { stage: 'prototypes', shot: 'shot-02' });
     const before = f.previews.length;
-    const checked = await f.execute('run', 'staged-trial', { step: true });
+    const checked = await f.execute('run', f.productionId('staged-trial'), { step: true });
     const last = checked.run.stageSubmissions.at(-1);
     if (f.previews.length === before) assert.deepEqual(last.shotIds, ['shot-02'], 'existing narrow evidence may only cover its actual scope');
     else assert.deepEqual(last.preview.scope.ranges.map(range => range.id), last.shotIds, 'wider scope requires a fresh host preview');
@@ -163,16 +163,16 @@ test('a single-shot operation stops after its scope and cannot turn a pending na
 
 test('stage repairs consume revision and model budget without consuming a final submission', async t => {
     const f = await stagedFixture(t); await f.generate(); f.selfCheckFailures.prototypes = 1;
-    const first = await f.execute('run', 'staged-trial');
+    const first = await f.execute('run', f.productionId('staged-trial'));
     assert.equal(first.run.status, 'needs-revision');
     assert.equal(first.run.attempts.length, 0);
     const beforeCalls = first.run.budget.calls;
-    const repaired = await f.execute('repair', 'staged-trial', { step: true });
+    const repaired = await f.execute('repair', f.productionId('staged-trial'), { step: true });
     assert.equal(repaired.run.stageState.stages.find(stage => stage.id === 'prototypes').revision, 2);
     assert.equal(repaired.run.attempts.length, 0);
     assert.ok(repaired.run.budget.calls > beforeCalls);
     assert.ok(repaired.run.stageSubmissions.some(item => item.status === 'needs-revision'));
-    const submitted = await f.execute('run', 'staged-trial');
+    const submitted = await f.execute('run', f.productionId('staged-trial'));
     assert.equal(submitted.run.attempts.length, 1);
     assert.equal(submitted.run.status, 'external-review');
 });
@@ -196,14 +196,14 @@ test('upstream plan repair carries the failed observation and requires new downs
                 return result;
             };
             await f.generate();
-            const failed = await f.execute('run', 'staged-trial');
+            const failed = await f.execute('run', f.productionId('staged-trial'));
             assert.equal(failed.run.stageState.stages.find(stage => stage.id === 'prototypes').status, 'needs-revision');
             if (scenario.pending) {
                 f.forgeSelfCheckPass = true;
-                await assert.rejects(f.execute('repair', 'staged-trial', { stage: 'prototypes', step: true }), { code: 'REPRO_STAGE_INVALID' });
+                await assert.rejects(f.execute('repair', f.productionId('staged-trial'), { stage: 'prototypes', step: true }), { code: 'REPRO_STAGE_INVALID' });
                 f.forgeSelfCheckPass = false;
             }
-            const before = await f.load('staged-trial');
+            const before = await f.load(f.productionId('staged-trial'));
             const priorStage = before.stageState.stages.find(stage => stage.id === 'prototypes');
             const failedSubmission = structuredClone(before.stageSubmissions.findLast(item => item.stageId === 'prototypes'));
             const productionCount = f.makers.filter(call => call.stageId === 'prototypes' && !call.selfCheck).length;
@@ -212,8 +212,8 @@ test('upstream plan repair carries the failed observation and requires new downs
                 if (scenario.rename) plan.shots[1].id = 'shot-revised';
                 return plan;
             };
-            const repaired = await f.execute('repair', 'staged-trial', { stage: 'analysis', step: true });
-            const state = await f.load('staged-trial');
+            const repaired = await f.execute('repair', f.productionId('staged-trial'), { stage: 'analysis', step: true });
+            const state = await f.load(f.productionId('staged-trial'));
             assert.notEqual(state.planHash, before.planHash);
             assert.equal(state.feedback.origin.stageId, 'prototypes');
             assert.equal(state.feedback.target.stageId, 'analysis');
@@ -234,8 +234,8 @@ test('upstream plan repair carries the failed observation and requires new downs
             assert.deepEqual(nextStage.shotRevisions, priorStage.shotRevisions);
             assert.equal(nextStage.revision, priorStage.revision);
             assert.equal(state.attempts.length, before.attempts.length);
-            await f.execute('run', 'staged-trial', { step: true });
-            const after = await f.load('staged-trial');
+            await f.execute('run', f.productionId('staged-trial'), { step: true });
+            const after = await f.load(f.productionId('staged-trial'));
             const productions = f.makers.filter(call => call.stageId === 'prototypes' && !call.selfCheck);
             assert.equal(productions.length, productionCount + 1, 'changed plan must call the producer, not merely recheck old source');
             assert.match(productions.at(-1).instruction, /本阶段不得修改planning\/镜头计划/);
@@ -251,25 +251,25 @@ test('upstream plan repair carries the failed observation and requires new downs
 test('an unchanged analysis plan retains production markers and only rechecks existing implementation', async t => {
     const f = await stagedFixture(t);
     await f.generate();
-    await f.execute('run', 'staged-trial', { until: 'prototypes' });
-    const before = await f.load('staged-trial');
+    await f.execute('run', f.productionId('staged-trial'), { until: 'prototypes' });
+    const before = await f.load(f.productionId('staged-trial'));
     const stageBefore = before.stageState.stages.find(stage => stage.id === 'prototypes');
     const productionCount = f.makers.filter(call => call.stageId === 'prototypes' && !call.selfCheck).length;
-    await f.execute('repair', 'staged-trial', { stage: 'analysis', step: true });
-    const repaired = await f.load('staged-trial');
+    await f.execute('repair', f.productionId('staged-trial'), { stage: 'analysis', step: true });
+    const repaired = await f.load(f.productionId('staged-trial'));
     assert.equal(repaired.planHash, before.planHash);
     const stage = repaired.stageState.stages.find(item => item.id === 'prototypes');
     assert.deepEqual(stage.producedShotIds, stageBefore.producedShotIds);
     assert.equal(stage.implementationExecutionId, stageBefore.implementationExecutionId);
     assert.deepEqual(stage.shotRevisions, stageBefore.shotRevisions);
-    await f.execute('run', 'staged-trial', { step: true });
+    await f.execute('run', f.productionId('staged-trial'), { step: true });
     assert.equal(f.makers.filter(call => call.stageId === 'prototypes' && !call.selfCheck).length, productionCount);
 });
 
 test('stage jumps and early judging never call the maker or reviewer', async t => {
     for (const [action, options] of [['run', { stage: 'integration' }], ['judge', {}]]) {
         const f = await stagedFixture(t); await f.generate();
-        await assert.rejects(f.execute(action, 'staged-trial', options), { code: 'REPRO_NOT_READY' });
+        await assert.rejects(f.execute(action, f.productionId('staged-trial'), options), { code: 'REPRO_NOT_READY' });
         assert.equal(f.makers.length, 0); assert.equal(f.calls.length, 0); assert.equal(f.previews.length, 0);
     }
 });
@@ -294,7 +294,7 @@ test('analysis of a short shot between fixed host frames can cite the frozen who
             riskTags: index === 0 ? ['character-interaction'] : index === 1 ? ['complex-motion'] : [], dependencies: index ? [`shot-0${index}`] : [],
         })) };
     };
-    const result = await f.execute('run', 'staged-trial', { step: true });
+    const result = await f.execute('run', f.productionId('staged-trial'), { step: true });
     assert.equal(result.run.stageState.stages.find(stage => stage.id === 'analysis').status, 'evidence-complete');
     assert.equal(result.run.shotPlan.shots.length, 3);
     assert.equal(result.run.shotPlan.shots[1].observations[0].timeSec, 1.25);
@@ -307,11 +307,11 @@ test('analysis of a short shot between fixed host frames can cite the frozen who
 
 test('mandatory final review reserves stop production before the next maker call', async t => {
     const f = await stagedFixture(t, { policy: { maxCalls: 3 } }); await f.generate();
-    await f.execute('run', 'staged-trial', { step: true });
+    await f.execute('run', f.productionId('staged-trial'), { step: true });
     assert.equal(f.makers.length, 1);
-    await assert.rejects(f.execute('run', 'staged-trial'), { code: 'REPRO_BUDGET_EXHAUSTED' });
+    await assert.rejects(f.execute('run', f.productionId('staged-trial')), { code: 'REPRO_BUDGET_EXHAUSTED' });
     assert.equal(f.makers.length, 1);
-    const state = await f.load('staged-trial');
+    const state = await f.load(f.productionId('staged-trial'));
     assert.equal(state.budget.calls, 1); assert.equal(state.attempts.length, 0); assert.equal(state.status, 'budget-exhausted');
 });
 
@@ -320,8 +320,8 @@ test('self-check cannot change source or grant itself an independent pass', asyn
         const f = await stagedFixture(t); await f.generate();
         if (fault === 'source-change') f.selfCheckMutation = root => fs.appendFile(path.join(root, 'src/index.html'), '<p>Forbidden self-check edit</p>');
         else f.forgeSelfCheckPass = true;
-        await assert.rejects(f.execute('run', 'staged-trial'), { code: 'REPRO_STAGE_INVALID' });
-        const state = await f.load('staged-trial');
+        await assert.rejects(f.execute('run', f.productionId('staged-trial')), { code: 'REPRO_STAGE_INVALID' });
+        const state = await f.load(f.productionId('staged-trial'));
         assert.notEqual(state.status, 'passed'); assert.equal(state.attempts.length, 0);
         assert.equal(f.calls.filter(call => call.role === 'reviewer').length, 0);
     }
@@ -329,15 +329,15 @@ test('self-check cannot change source or grant itself an independent pass', asyn
 
 test('retry creates a blank episode while preserving cumulative budgets and prior project/evidence bytes', async t => {
     const f = await stagedFixture(t); await f.generate(); f.selfCheckFailures.prototypes = 1;
-    await f.execute('run', 'staged-trial');
-    const before = await f.load('staged-trial');
+    await f.execute('run', f.productionId('staged-trial'));
+    const before = await f.load(f.productionId('staged-trial'));
     const priorEpisode = before.episodes.at(-1).id;
     const priorSource = await fs.readFile(path.join(before.workspace, 'src/index.html'));
     const priorEvidence = f.previews.at(-1);
     const evidenceBytes = await fs.readFile(path.join(priorEvidence.evidenceRoot, 'manifest.json'));
     const makerCount = f.makers.length;
-    await f.execute('retry', 'staged-trial', { step: true });
-    const after = await f.load('staged-trial');
+    await f.execute('retry', f.productionId('staged-trial'), { step: true });
+    const after = await f.load(f.productionId('staged-trial'));
     assert.equal(after.id, before.id);
     assert.equal(after.episodes.length, 2);
     assert.notEqual(after.episodes.at(-1).id, priorEpisode);
@@ -349,7 +349,7 @@ test('retry creates a blank episode while preserving cumulative budgets and prio
     assert.deepEqual(await fs.readFile(path.join(priorEvidence.evidenceRoot, 'manifest.json')), evidenceBytes);
     assert.equal(after.stageSubmissions.length, before.stageSubmissions.length);
     assert.equal(after.attempts.length, 0);
-    const submitted = await f.execute('run', 'staged-trial');
+    const submitted = await f.execute('run', f.productionId('staged-trial'));
     assert.equal(submitted.run.status, 'external-review');
     assert.ok(submitted.run.budget.calls > before.budget.calls);
     assert.equal(submitted.run.attempts.length, 1);
@@ -366,8 +366,8 @@ test('missing or corrupted host evidence cannot advance to self-check or final s
             if (fault === 'missing') await fs.unlink(file); else await fs.appendFile(file, 'corrupted');
             return record;
         };
-        await assert.rejects(f.execute('run', 'staged-trial'));
-        const state = await f.load('staged-trial');
+        await assert.rejects(f.execute('run', f.productionId('staged-trial')));
+        const state = await f.load(f.productionId('staged-trial'));
         assert.equal(state.attempts.length, 0);
         assert.notEqual(state.status, 'passed');
         assert.equal(f.makers.filter(call => call.selfCheck).length, 0);
@@ -377,15 +377,15 @@ test('missing or corrupted host evidence cannot advance to self-check or final s
 
 test('an initial partial prototype invokes production again for the other unmade shot', async t => {
     const f = await stagedFixture(t); await f.generate();
-    await f.execute('run', 'staged-trial', { step: true });
-    await f.execute('run', 'staged-trial', { shot: 'shot-01' });
+    await f.execute('run', f.productionId('staged-trial'), { step: true });
+    await f.execute('run', f.productionId('staged-trial'), { shot: 'shot-01' });
     const before = f.makers.filter(call => call.stageId === 'prototypes' && !call.selfCheck);
     assert.equal(before.length, 1); assert.deepEqual(before[0].shotIds, ['shot-01']);
-    await f.execute('run', 'staged-trial', { shot: 'shot-02' });
+    await f.execute('run', f.productionId('staged-trial'), { shot: 'shot-02' });
     const after = f.makers.filter(call => call.stageId === 'prototypes' && !call.selfCheck);
     assert.equal(after.length, 2, 'stale evidence for shot A does not mean shot B was ever implemented');
     assert.deepEqual(after.at(-1).shotIds, ['shot-02']);
-    assert.equal((await f.load('staged-trial')).attempts.length, 0);
+    assert.equal((await f.load(f.productionId('staged-trial'))).attempts.length, 0);
 });
 
 test('retrying a failed host final render reuses its source submission and does not consume another formal attempt', async t => {
@@ -398,10 +398,10 @@ test('retrying a failed host final render reuses its source submission and does 
         });
         return render(...args);
     };
-    await assert.rejects(f.execute('run', 'staged-trial'), { code: 'REPRO_RENDER_FAILED' });
-    const before = await f.load('staged-trial'), makers = f.makers.length;
+    await assert.rejects(f.execute('run', f.productionId('staged-trial')), { code: 'REPRO_RENDER_FAILED' });
+    const before = await f.load(f.productionId('staged-trial')), makers = f.makers.length;
     assert.equal(before.attempts.length, 1);
-    const submitted = await f.execute('render', 'staged-trial');
+    const submitted = await f.execute('render', f.productionId('staged-trial'));
     assert.equal(submitted.run.status, 'external-review');
     assert.equal(renderCalls, 2); assert.equal(f.makers.length, makers);
     assert.equal(submitted.run.attempts.length, 1, 'host process retry must not consume a new source submission');
@@ -444,15 +444,15 @@ test('native staged wiring renders true host evidence and final media with expli
     f.deps.renderProject = renderProject;
     f.reviewStatus = 'unobserved';
     await f.generate('native-staged-fixture');
-    const submitted = await f.execute('run', 'native-staged-fixture');
+    const submitted = await f.execute('run', f.productionId('native-staged-fixture'));
     assert.equal(submitted.run.status, 'external-review');
     assert.equal(submitted.run.technical.passed, true);
     assert.equal(submitted.run.attempts.length, 1);
-    const reviewed = await f.execute('judge', 'native-staged-fixture');
+    const reviewed = await f.execute('judge', f.productionId('native-staged-fixture'));
     assert.equal(reviewed.run.status, 'needs-revision', 'synthetic unobserved votes must not certify visual fidelity');
     assert.equal(reviewed.run.reviewSource.votes.length, 2);
     assert.equal(f.calls.filter(call => call.role === 'reviewer').length, 2);
-    const state = await f.load('native-staged-fixture');
+    const state = await f.load(f.productionId('native-staged-fixture'));
     const report = { schema: 'video-remake.native-staged-validation@1', validation: 'host-wiring-only',
         artifactsRetained: retainArtifacts, qualityStatus: 'not-evaluated', observers: 'deterministic fixture executor/self-checks; final reviewers explicitly unobserved; no paid models',
         runId: state.id, directory: f.directory, workspace: state.workspace, hyperframesVersion: '0.8.191', browser,

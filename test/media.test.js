@@ -6,14 +6,14 @@ import { test } from 'node:test';
 import { parseArgv } from '../src/args.js';
 import { execute } from '../cli/remake.js';
 import { DEFAULT_PROVIDERS, resolveMediaConfig } from '../src/media/config.js';
-import { downloadedVideo, run, tempWorkspace } from './helpers.js';
+import { downloadedVideo, legacyProduction, run, tempWorkspace } from './helpers.js';
 
 const WS = '/tmp/ws';
 
 async function production(t) {
     const workspace = await tempWorkspace(t, { videos: { abcdefghijk: downloadedVideo() } });
     await run(['bind', 'abcdefghijk'], workspace.env);
-    await run(['start', 'youtube-abcdefghijk', '--as', 'demo'], workspace.env);
+    await legacyProduction(workspace.directory);
     return workspace;
 }
 

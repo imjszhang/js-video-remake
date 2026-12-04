@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { appError } from './errors.js';
+import { PRODUCTION_ID_RE } from './production-identity.js';
 
 export const SOURCE_SCHEMA = 'video-remake.source@1';
 export const CATALOG_VERSION = 1;
@@ -17,6 +18,14 @@ export function normalizeCatalog(raw) {
     }
     if (!Array.isArray(raw.references) || !Array.isArray(raw.productions)) {
         throw appError('CATALOG_INVALID', 'catalog.json must have references and productions arrays.');
+    }
+    const productionIds = new Set();
+    for (const item of raw.productions) {
+        if (item?.id === undefined) continue;
+        if (typeof item.id !== 'string' || !PRODUCTION_ID_RE.test(item.id) || productionIds.has(item.id)) {
+            throw appError('CATALOG_INVALID', '制作永久 ID 必须是有效且不重复的 p-UUID。');
+        }
+        productionIds.add(item.id);
     }
     return {
         version: CATALOG_VERSION,

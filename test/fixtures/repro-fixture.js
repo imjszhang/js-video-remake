@@ -112,7 +112,16 @@ export async function fixture(t, { realMedia = false, maxCalls = 30, maxAttempts
             harness: 'fixture-harness', contextMode: 'explicit-context', usage: { inputTokens: 30, outputTokens: 10, totalTokens: 40 }, costUsd: 0.001, toolCalls: 2, renderCalls: options.role === 'teacher' || options.role === 'executor' ? 1 : 0 };
     };
     f.deps.resolveRole = async (_config, workflow, role, options) => ({ targetHash: f.targetHash || hash(options.target || workflow.roles[role]) });
-    f.execute = (action, subject, options = {}) => executeRepro(config, action, subject, options, f.deps);
+    const productionIds = new Map();
+    f.productionId = title => {
+        assert.ok(productionIds.has(title), `No created fixture production named ${title}`);
+        return productionIds.get(title);
+    };
+    f.execute = async (action, subject, options = {}) => {
+        const result = await executeRepro(config, action, subject, options, f.deps);
+        if (['replay', 'generate', 'instantiate', 'trial'].includes(action) && result.run?.production) productionIds.set(options.as, result.run.production);
+        return result;
+    };
     f.load = slug => loadRun(config, slug);
     f.init = options => f.execute('init', teacher, { spec: 'spec.json', inputs: 'teacher-inputs.json', ...options });
     f.make = async () => { await f.init(); return f.execute('teacher', teacher); };
@@ -127,6 +136,6 @@ export async function fixture(t, { realMedia = false, maxCalls = 30, maxAttempts
         return { template: record.id, path: record.root, treeHash: record.treeHash, status: 'candidate', generationMode: 'project-replay' };
     };
     f.trial = (slug = 'student-demo', options = {}) => f.execute('replay', template, { as: slug, inputs: 'student-inputs.json', run: true, ...options });
-    f.acceptTrial = async (slug = 'student-demo', options = {}) => { await f.trial(slug, options); return f.execute('judge', slug); };
+    f.acceptTrial = async (slug = 'student-demo', options = {}) => { const result = await f.trial(slug, options); return f.execute('judge', result.run.production); };
     return f;
 }

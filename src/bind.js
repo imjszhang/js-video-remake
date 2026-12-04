@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createSourceProvider } from './sources/index.js';
-import { findReference, loadOrCreateCatalog, upsertReference, writeCatalog } from './catalog.js';
+import { findReference, upsertReference, withCatalogTransaction } from './catalog.js';
 import { appError } from './errors.js';
 import { buildSource, qualityWarning, referenceId } from './schema.js';
 
@@ -29,17 +29,17 @@ export async function bindVideo(config, videoId, { requestedQuality, entry: supp
     const dir = path.join('references', id);
     const source = buildSource({ video, destDir, assetRoot });
     source.provider = sourceProvider ?? { kind: provider.kind, location: provider.location };
-    await writeSource(path.join(config.workspace, dir), source);
-    const catalog = await loadOrCreateCatalog(config.catalogPath);
-    const existing = findReference(catalog, id);
-    const entry = upsertReference(catalog, {
-        id,
-        dir,
-        archiveVideoId: video.videoId,
-        platform: video.platform || 'youtube',
-        status: existing?.status === 'understanding' ? 'understanding' : 'bound',
-    });
-    await writeCatalog(config.catalogPath, catalog);
+    const entry = await withCatalogTransaction(config.catalogPath, async catalog => {
+        await writeSource(path.join(config.workspace, dir), source);
+        const existing = findReference(catalog, id);
+        return upsertReference(catalog, {
+            id,
+            dir,
+            archiveVideoId: video.videoId,
+            platform: video.platform || 'youtube',
+            status: existing?.status === 'understanding' ? 'understanding' : 'bound',
+        });
+    }, { create: true });
     const warning = qualityWarning(video, requestedQuality || config.quality);
     return {
         command: 'bind',

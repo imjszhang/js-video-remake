@@ -19,6 +19,20 @@ test('a title equal to the slug is shown as the slug, otherwise the title wins',
     assert.equal(projectTitle({ slug: 'demo', title: '演示' }), '演示');
 });
 
+test('same-title productions stay separate and selection uses the complete permanent ID', () => {
+    const first = 'p-550e8400-e29b-41d4-a716-446655440000';
+    const second = 'p-550e8400-e29b-41d4-a716-446655440001';
+    const projects = [
+        { id: first, slug: first, title: '产品介绍', videos: [] },
+        { id: second, slug: second, title: '产品介绍', videos: [] },
+        { slug: 'legacy-film', title: '旧制作', videos: [] },
+    ];
+    assert.deepEqual(slugs(filterProjects(projects, { query: '产品介绍' })), [first, second]);
+    assert.deepEqual(slugs(filterProjects(projects, { query: second })), [second]);
+    assert.equal(resolveSelection(projects, { slug: second, deepLink: true }).project, projects[1]);
+    assert.equal(resolveSelection(projects, { slug: 'legacy-film', deepLink: true }).project, projects[2]);
+});
+
 test('active and archived scopes are disjoint and legacy entries without the flag are active', () => {
     assert.deepEqual(slugs(projectsInScope(library(), 'active')), ['empty', 'series', 'undated']);
     assert.deepEqual(slugs(projectsInScope(library(), 'archived')), ['shelved']);

@@ -9,7 +9,7 @@ import { resolveConfig } from '../src/config.js';
 import { transcriptWords } from '../src/captions.js';
 import { PROVIDERS, resolveMediaConfig } from '../src/media/config.js';
 import { mediaDoctor, mediaImage, mediaLand, mediaPrepare, mediaTranscribe } from '../src/media/index.js';
-import { downloadedVideo, run, tempWorkspace } from './helpers.js';
+import { downloadedVideo, legacyProduction, run, tempWorkspace } from './helpers.js';
 
 async function emptyWorkspace(t) {
     const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'remake-media-contract-'));
@@ -20,7 +20,7 @@ async function emptyWorkspace(t) {
 async function production(t) {
     const workspace = await tempWorkspace(t, { videos: { abcdefghijk: downloadedVideo() } });
     await run(['bind', 'abcdefghijk'], workspace.env);
-    await run(['start', 'youtube-abcdefghijk', '--as', 'demo'], workspace.env);
+    await legacyProduction(workspace.directory);
     return { ...workspace, config: resolveConfig({}, workspace.env) };
 }
 

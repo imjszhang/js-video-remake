@@ -12,6 +12,7 @@ import { execute } from '../cli/remake.js';
 const rootPackage = JSON.parse(await fs.readFile(new URL('../package.json', import.meta.url), 'utf8'));
 const hyperframes = rootPackage.dependencies.hyperframes;
 const missing = file => assert.rejects(fs.stat(file), { code: 'ENOENT' });
+const projectId = /^p-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function templateFiles() {
     return {
@@ -44,8 +45,9 @@ test('unpack creates an offline production, preserves archive bytes and records 
     const result = await unpackVideo(f.config, { file: f.file }, { runCommand: () => { calls++; throw new Error('Must not run'); }, now: () => new Date('2026-01-01T00:00:00Z') });
     assert.equal(calls, 0);
     assert.equal(result.command, 'video:unpack');
-    assert.equal(result.slug, 'demo');
-    assert.equal(result.dir, 'productions/demo/videos/demo-v1');
+    assert.match(result.slug, projectId);
+    assert.equal(result.id, result.slug);
+    assert.equal(result.dir, `productions/${result.slug}/videos/demo-v1`);
     assert.equal(result.installed, false);
     assert.equal(result.sha256, createHash('sha256').update(f.buffer).digest('hex'));
     assert.deepEqual(await fs.readFile(f.file), f.buffer);
@@ -59,7 +61,13 @@ test('unpack creates an offline production, preserves archive bytes and records 
     assert.deepEqual(catalog.references, []);
     assert.equal(catalog.productions[0].templateImport.importedAt, '2026-01-01T00:00:00.000Z');
     assert.equal(catalog.productions[0].status, 'commissioned');
+    const identity = JSON.parse(await fs.readFile(path.join(f.workspace, 'productions', result.slug, 'PROJECT.json'), 'utf8'));
+    assert.equal(identity.schema, 'video-remake.production@1');
+    for (const field of ['id', 'title', 'createdAt']) assert.equal(identity[field], catalog.productions[0][field]);
+    assert.equal(identity.createdAt, result.importedAt);
+    assert.equal(identity.title, '导入测试模板');
     await missing(path.join(f.workspace, result.dir, 'node_modules'));
+    await missing(`${f.config.catalogPath}.lock`);
     await missing(`${f.config.catalogPath}.template-import.lock`);
 });
 
@@ -68,26 +76,70 @@ test('CLI unpack routes file and --as, and leaves existing catalog entries intac
     const prior = { version: 1, references: [{ id: 'ref', title: '参考' }], productions: [{ slug: 'existing', dir: 'productions/existing', drafts: { version: 'v1' } }] };
     await fs.writeFile(f.config.catalogPath, JSON.stringify(prior));
     const result = await execute(parseArgv(['video:unpack', f.file, '--as', 'my-template', '--workspace', f.workspace]), {});
-    assert.equal(result.data.slug, 'my-template');
+    assert.match(result.data.slug, projectId);
+    assert.equal(result.data.title, 'my-template');
     const catalog = JSON.parse(await fs.readFile(f.config.catalogPath, 'utf8'));
     assert.deepEqual(catalog.references, prior.references);
     assert.deepEqual(catalog.productions[0], prior.productions[0]);
-    assert.equal(catalog.productions[1].slug, 'my-template');
+    assert.equal(catalog.productions[1].slug, result.data.slug);
+    assert.equal(catalog.productions[1].title, 'my-template');
     await assert.rejects(execute(parseArgv(['video:unpack', '--workspace', f.workspace]), {}), { code: 'INVALID_INPUT' });
 });
 
-test('duplicates never overwrite catalog or existing directories, and explicit new names work', async t => {
+test('default production titles normalize legacy template text without changing the template package', async t => {
+    for (const title of ['多行\n标题\t演示', '长标题'.repeat(100), '\n\t\u0000']) {
+        const files = templateFiles();
+        files['video.json'].title = title;
+        const f = await fixture(t, files);
+        const result = await unpackVideo(f.config, { file: f.file });
+        assert.ok(result.title.length > 0 && result.title.length <= 200);
+        assert.doesNotMatch(result.title, /[\u0000-\u001f\u007f]/);
+        assert.equal(result.title, title.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200) || 'demo');
+        assert.deepEqual(await fs.readFile(path.join(f.workspace, result.dir, 'video.json')), Buffer.from(JSON.stringify(files['video.json'])));
+        await assert.rejects(unpackVideo(f.config, { file: f.file, slug: title }), { code: 'INVALID_INPUT' });
+    }
+});
+
+test('reusing a template creates independent projects and preserves old slugs and directories', async t => {
     const f = await fixture(t);
-    const first = await unpackVideo(f.config, { file: f.file });
-    const catalog = await fs.readFile(f.config.catalogPath);
-    await assert.rejects(unpackVideo(f.config, { file: f.file }), { code: 'ALREADY_EXISTS' });
-    assert.deepEqual(await fs.readFile(f.config.catalogPath), catalog);
+    const first = await unpackVideo(f.config, { file: f.file, slug: '同名制作' });
+    const second = await unpackVideo(f.config, { file: f.file, slug: '同名制作' });
+    assert.notEqual(first.id, second.id);
+    assert.equal(first.title, second.title);
+    assert.deepEqual(await fs.readFile(path.join(f.workspace, first.dir, 'video.json')), await fs.readFile(path.join(f.workspace, second.dir, 'video.json')));
+    const catalog = JSON.parse(await fs.readFile(f.config.catalogPath, 'utf8'));
+    catalog.productions.push({ slug: 'legacy', dir: 'productions/legacy', referenceIds: [], status: 'commissioned' });
+    await fs.writeFile(f.config.catalogPath, JSON.stringify(catalog));
+    const before = await fs.readFile(f.config.catalogPath);
+    await assert.rejects(unpackVideo(f.config, { file: f.file, slug: 'legacy' }), { code: 'ALREADY_EXISTS' });
     await fs.mkdir(path.join(f.workspace, 'productions/orphan'));
     await fs.writeFile(path.join(f.workspace, 'productions/orphan/keep'), 'keep');
     await assert.rejects(unpackVideo(f.config, { file: f.file, slug: 'orphan' }), { code: 'ALREADY_EXISTS' });
     assert.equal(await fs.readFile(path.join(f.workspace, 'productions/orphan/keep'), 'utf8'), 'keep');
-    assert.deepEqual(await fs.readFile(f.config.catalogPath), catalog);
-    assert.equal((await unpackVideo(f.config, { file: f.file, slug: 'second' })).video, first.video);
+    assert.deepEqual(await fs.readFile(f.config.catalogPath), before);
+});
+
+test('same template on independent devices gets independent identities without changing template bytes', async t => {
+    const first = await fixture(t);
+    const second = await fixture(t);
+    const a = await unpackVideo(first.config, { file: first.file });
+    const b = await unpackVideo(second.config, { file: second.file });
+    assert.match(a.id, projectId);
+    assert.match(b.id, projectId);
+    assert.notEqual(a.id, b.id);
+    assert.equal(a.video, b.video);
+    for (const name of ['video.json', 'package.json', 'assets/data.bin']) {
+        assert.deepEqual(await fs.readFile(path.join(first.workspace, a.dir, name)), await fs.readFile(path.join(second.workspace, b.dir, name)));
+    }
+});
+
+test('concurrent direct imports preserve every new project in the shared catalog', async t => {
+    const f = await fixture(t);
+    const results = await Promise.all(Array.from({ length: 5 }, () => unpackVideo(f.config, { file: f.file, slug: '同名制作' })));
+    assert.equal(new Set(results.map(result => result.id)).size, 5);
+    const catalog = JSON.parse(await fs.readFile(f.config.catalogPath, 'utf8'));
+    assert.deepEqual(catalog.productions.map(item => item.id).sort(), results.map(result => result.id).sort());
+    for (const result of results) await fs.access(path.join(f.workspace, result.dir, 'video.json'));
 });
 
 test('invalid archive and malformed template contracts do not create catalog or production', async t => {
@@ -119,29 +171,53 @@ test('invalid archive and malformed template contracts do not create catalog or 
     }
 });
 
-test('failed extraction rolls back production and releases import lock while preserving catalog', async t => {
+test('failed extraction rolls back production and releases catalog lock while preserving catalog', async t => {
     const files = templateFiles();
     files['x'.repeat(300)] = 'cannot be written on supported filesystems';
     const f = await fixture(t, files);
     const catalog = JSON.stringify({ version: 1, references: [], productions: [{ slug: 'existing', dir: 'productions/existing' }] });
     await fs.writeFile(f.config.catalogPath, catalog);
     await assert.rejects(unpackVideo(f.config, { file: f.file }), { code: 'ENAMETOOLONG' });
-    await missing(path.join(f.workspace, 'productions/demo'));
+    assert.deepEqual(await fs.readdir(path.join(f.workspace, 'productions')), []);
+    await missing(`${f.config.catalogPath}.lock`);
     await missing(`${f.config.catalogPath}.template-import.lock`);
     await missing(`${f.config.catalogPath}.template-import.lock.json`);
     assert.equal(await fs.readFile(f.config.catalogPath, 'utf8'), catalog);
     await fs.writeFile(f.file, archive(templateFiles()));
-    assert.equal((await unpackVideo(f.config, { file: f.file })).slug, 'demo');
+    assert.match((await unpackVideo(f.config, { file: f.file })).slug, projectId);
 });
 
-test('invalid slug and an existing import lock leave the workspace unchanged', async t => {
+test('failed catalog commit removes only the new production and preserves the old catalog', async t => {
     const f = await fixture(t);
-    await assert.rejects(unpackVideo(f.config, { file: f.file, slug: '../outside' }), { code: 'INVALID_INPUT' });
+    const catalog = JSON.stringify({ version: 1, references: [], productions: [{ slug: 'existing', dir: 'productions/existing' }] });
+    await fs.writeFile(f.config.catalogPath, catalog);
+    await fs.mkdir(path.join(f.workspace, 'productions/existing'), { recursive: true });
+    await fs.writeFile(path.join(f.workspace, 'productions/existing/keep'), 'existing bytes');
+    const catalogTarget = path.join(await fs.realpath(f.workspace), 'catalog.json');
+    const rename = fs.rename;
+    const mocked = t.mock.method(fs, 'rename', async (from, to) => {
+        if (to === catalogTarget) throw Object.assign(new Error('catalog commit failed'), { code: 'EACCES' });
+        return rename(from, to);
+    });
+    try {
+        await assert.rejects(unpackVideo(f.config, { file: f.file }), { code: 'EACCES' });
+    } finally { mocked.mock.restore(); }
+    assert.deepEqual(await fs.readdir(path.join(f.workspace, 'productions')), ['existing']);
+    assert.equal(await fs.readFile(path.join(f.workspace, 'productions/existing/keep'), 'utf8'), 'existing bytes');
+    assert.equal(await fs.readFile(f.config.catalogPath, 'utf8'), catalog);
+    await missing(`${f.config.catalogPath}.lock`);
+});
+
+test('invalid titles leave the workspace unchanged and path-like titles are never used as directories', async t => {
+    const f = await fixture(t);
+    for (const slug of ['', '  ', 'contains\nnewline', 'x'.repeat(201)]) {
+        await assert.rejects(unpackVideo(f.config, { file: f.file, slug }), { code: 'INVALID_INPUT' });
+    }
     await missing(f.config.catalogPath);
-    await fs.writeFile(`${f.config.catalogPath}.template-import.lock`, 'another import');
-    await assert.rejects(unpackVideo(f.config, { file: f.file }), { code: 'ALREADY_EXISTS' });
-    assert.equal(await fs.readFile(`${f.config.catalogPath}.template-import.lock`, 'utf8'), 'another import');
-    await missing(f.config.catalogPath);
+    const result = await unpackVideo(f.config, { file: f.file, slug: '../outside' });
+    assert.equal(result.title, '../outside');
+    assert.match(result.slug, projectId);
+    await missing(path.join(f.workspace, 'outside'));
 });
 
 test('import leaves a preexisting legacy temporary symlink and its target untouched', async t => {
@@ -150,7 +226,7 @@ test('import leaves a preexisting legacy temporary symlink and its target untouc
     await fs.writeFile(outside, 'private content');
     const legacyTemp = `${f.config.catalogPath}.template-import.lock.json`;
     await fs.symlink(outside, legacyTemp);
-    assert.equal((await unpackVideo(f.config, { file: f.file })).slug, 'demo');
+    assert.match((await unpackVideo(f.config, { file: f.file })).slug, projectId);
     assert.equal(await fs.readFile(outside, 'utf8'), 'private content');
     assert.equal(await fs.readlink(legacyTemp), outside);
     await missing(`${f.config.catalogPath}.template-import.lock`);
@@ -162,8 +238,8 @@ test('imported templates can be repacked with exactly one refreshed copy of each
     files['.agents/skills/video-template/SKILL.md'] = 'old bundled skill';
     files['.claude/skills/video-template/SKILL.md'] = 'old bundled skill';
     const f = await fixture(t, files);
-    await unpackVideo(f.config, { file: f.file });
-    const packed = await packVideo(f.config, { slug: 'demo' });
+    const imported = await unpackVideo(f.config, { file: f.file });
+    const packed = await packVideo(f.config, { slug: imported.slug });
     const entries = readZip(await fs.readFile(path.join(f.workspace, packed.output)));
     for (const prefix of ['.agents', '.claude']) {
         const skillEntries = entries.filter(entry => entry.name === `demo-v1/${prefix}/skills/video-template/SKILL.md`);
@@ -218,13 +294,14 @@ test('unpack supports dependency-free film@1 templates without package-lock.json
         runCommand: () => { throw new Error('Must not run'); },
     });
     assert.equal(result.command, 'video:unpack');
-    assert.equal(result.slug, 'my-film-project');
+    assert.match(result.slug, projectId);
+    assert.equal(result.title, 'my-film-project');
     assert.equal(result.engine, 'film@1');
-    assert.equal(result.dir, 'productions/my-film-project/videos/film-demo-v1');
-    const brief = await fs.readFile(path.join(workspace, 'productions/my-film-project/BRIEF.md'), 'utf8');
+    assert.equal(result.dir, `productions/${result.slug}/videos/film-demo-v1`);
+    const brief = await fs.readFile(path.join(workspace, 'productions', result.slug, 'BRIEF.md'), 'utf8');
     assert.ok(!brief.includes('npm ci'));
 
-    const packed = await packVideo(config, { slug: 'my-film-project' });
+    const packed = await packVideo(config, { slug: result.slug });
     const roundtrip = await unpackVideo(config, { file: packed.output, slug: 'my-film-copy' });
     assert.equal(roundtrip.engine, 'film@1');
     assert.equal(roundtrip.video, 'film-demo-v1');

@@ -1,14 +1,17 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { findProduction, findReference, loadOrCreateCatalog, readCatalog, upsertProduction, writeCatalog } from './catalog.js';
+import { findProduction, findReference, readCatalog, upsertProduction, withCatalogTransaction } from './catalog.js';
 import { readReferenceCatalog, listReferences } from './references.js';
 import { appError } from './errors.js';
 import { assertSlug } from './schema.js';
+import { assertProductionTitle, createProductionIdentity, writeProductionIdentity } from './production-identity.js';
 
 const SUBDIRS = ['assets', 'drafts', 'videos'];
 
-function briefText(slug, reference) {
-    return `# ${slug}
+function briefText(slug, reference, title) {
+    return `# ${title}
+
+制作编号：\`${slug}\`
 
 目标：（填写这次复刻要换谁、换什么、时长/画幅、预算）
 
@@ -51,38 +54,48 @@ export async function openProduction(config, slug) {
     return { production, dir: path.join(config.workspace, production.dir) };
 }
 
-export async function startProduction(config, { refId, slug, width, height, fps, duration }) {
-    const name = assertSlug(slug);
+export async function startProduction(config, { refId, slug, title, width, height, fps, duration }) {
+    const name = assertProductionTitle(title ?? slug);
     if ([width, height, fps, duration].some((value) => value !== undefined)) {
         throw appError('INVALID_INPUT', '画幅、帧率和时长现在属于代码视频包：start 之后运行 remake video:new <slug> --width --height --fps --duration。');
     }
-    const catalog = await loadOrCreateCatalog(config.catalogPath);
-    const reference = findReference(catalog, refId);
-    if (!reference) throw appError('NOT_FOUND', `没有这条参考: ${refId}`);
-    if (findProduction(catalog, name)) {
-        throw appError('ALREADY_EXISTS', `制作 slug 已存在: ${name}`);
-    }
-    const dir = path.join('productions', name);
-    const abs = path.join(config.workspace, dir);
-    await fs.mkdir(path.dirname(abs), { recursive: true });
-    try { await fs.mkdir(abs); }
-    catch (error) {
-        if (error.code === 'EEXIST') throw appError('ALREADY_EXISTS', `制作目录已经存在，不能覆盖: ${dir}`);
+    let created;
+    try {
+        return await withCatalogTransaction(config.catalogPath, async catalog => {
+            const reference = findReference(catalog, refId);
+            if (!reference) throw appError('NOT_FOUND', `没有这条参考: ${refId}`);
+            if (findProduction(catalog, name)) throw appError('ALREADY_EXISTS', `制作标识已存在: ${name}`);
+            if (/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)) {
+                try {
+                    await fs.lstat(path.join(config.workspace, 'productions', name));
+                    throw appError('ALREADY_EXISTS', `制作目录已经存在，不能覆盖: productions/${name}`);
+                } catch (error) { if (error.code !== 'ENOENT') throw error; }
+            }
+            const identity = createProductionIdentity(name);
+            if (findProduction(catalog, identity.id)) throw appError('ALREADY_EXISTS', '新制作编号已存在，请重试创建。');
+            const dir = path.posix.join('productions', identity.slug);
+            const abs = path.join(config.workspace, dir);
+            await fs.mkdir(path.dirname(abs), { recursive: true });
+            try { await fs.mkdir(abs); }
+            catch (error) {
+                if (error.code === 'EEXIST') throw appError('ALREADY_EXISTS', `制作目录已经存在，不能覆盖: ${dir}`);
+                throw error;
+            }
+            created = abs;
+            for (const sub of SUBDIRS) await fs.mkdir(path.join(abs, sub));
+            await writeProductionIdentity(abs, identity);
+            await fs.writeFile(path.join(abs, 'BRIEF.md'), briefText(identity.slug, reference, identity.title), 'utf8');
+            await fs.writeFile(path.join(abs, 'TREATMENT.md'), treatmentText(), 'utf8');
+            await fs.writeFile(path.join(abs, 'PROGRESS.md'), progressText(reference), 'utf8');
+            const entry = upsertProduction(catalog, {
+                ...identity, dir, referenceIds: [reference.id], status: 'commissioned', deliverable: null,
+            });
+            return { command: 'start', production: entry };
+        });
+    } catch (error) {
+        if (created && !error.catalogCommitted) await fs.rm(created, { recursive: true, force: true });
         throw error;
     }
-    for (const sub of SUBDIRS) await fs.mkdir(path.join(abs, sub), { recursive: true });
-    await fs.writeFile(path.join(abs, 'BRIEF.md'), briefText(name, reference), 'utf8');
-    await fs.writeFile(path.join(abs, 'TREATMENT.md'), treatmentText(), 'utf8');
-    await fs.writeFile(path.join(abs, 'PROGRESS.md'), progressText(reference), 'utf8');
-    const entry = upsertProduction(catalog, {
-        slug: name,
-        dir,
-        referenceIds: [reference.id],
-        status: 'commissioned',
-        deliverable: null,
-    });
-    await writeCatalog(config.catalogPath, catalog);
-    return { command: 'start', production: entry };
 }
 
 export async function listCatalog(config) {

@@ -74,6 +74,17 @@ export async function run(argv, env) {
     return execute(parseArgv(argv), env);
 }
 
+// Frozen legacy-shaped fixture: downstream tests continue exercising pre-ID projects.
+export async function legacyProduction(workspace, slug = 'demo', referenceId = 'youtube-abcdefghijk') {
+    const catalogFile = path.join(workspace, 'catalog.json');
+    const catalog = JSON.parse(await fs.readFile(catalogFile, 'utf8'));
+    const dir = `productions/${slug}`;
+    for (const sub of ['assets', 'drafts', 'videos']) await fs.mkdir(path.join(workspace, dir, sub), { recursive: true });
+    for (const name of ['BRIEF', 'TREATMENT', 'PROGRESS']) await fs.writeFile(path.join(workspace, dir, `${name}.md`), `# ${slug}\n`);
+    catalog.productions.push({ slug, dir, referenceIds: [referenceId], status: 'commissioned', deliverable: null });
+    await fs.writeFile(catalogFile, JSON.stringify(catalog));
+}
+
 export async function runMain(argv, env) {
     const lines = [];
     const err = [];

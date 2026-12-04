@@ -11,7 +11,7 @@ export function projectsInScope(projects, scope) {
 export function filterProjects(projects, { scope = 'active', playableOnly = false, query = '' } = {}) {
     const needle = query.trim().toLowerCase();
     return projectsInScope(projects, scope).filter(project => (!playableOnly || project.videos.length)
-        && [project.slug, projectTitle(project), ...project.videos.map(video => video.title)].join(' ').toLowerCase().includes(needle));
+        && [project.id, project.slug, projectTitle(project), ...project.videos.map(video => video.title)].join(' ').toLowerCase().includes(needle));
 }
 
 const scopeOf = project => project.archived ? 'archived' : 'active';

@@ -123,16 +123,16 @@ Hub 令牌只在执行时通过子进程凭据环境传入，不拼入 prompt �
 
 `plan` 和 `run` 必须提供 `--instruction TEXT` 或 `--instruction-file FILE`，二选一。两者会收集相同类型的上下文，但 `run` 每次都会重新读取文件并建立计划，不执行之前输出的 plan 文件。
 
-默认载入项目根目录存在的 `AGENTS.md` 和 `README.md`。`--production SLUG` 可选：它从台账中定位制作，载入 `BRIEF.md`、存在的 `TREATMENT.md` / `PROGRESS.md`，以及绑定参考的 `SOURCE.json` 和存在的 `ANALYSIS.md` / `TIMELINE.md`。
+默认载入项目根目录存在的 `AGENTS.md` 和 `README.md`。`--production ID或旧SLUG` 可选：它从台账中定位制作，载入 `BRIEF.md`、存在的 `TREATMENT.md` / `PROGRESS.md`，以及绑定参考的 `SOURCE.json` 和存在的 `ANALYSIS.md` / `TIMELINE.md`。
 
 对标一条新视频时，不必先单独 `start`。下面的命令会在模型开始前建立制作、绑定参考，并把这次运行写进该项目：
 
 ```bash
-npm run agent:run -- --reference local-demo --as my-video \
+npm run agent:run -- --reference local-demo --as '我的短片' \
   --instruction '按这条参考复刻一条竖屏短片'
 ```
 
-`local-demo` 和 `my-video` 换成已登记的参考 ID 和新建制作名。制作名已存在且绑定的是同一条参考时，沿用该项目；绑的是别的参考则停止。`agent:plan` 使用同样参数时只预览，不创建目录。加上 `--engine film` 时，这一轮新建的代码视频包使用 film 引擎；`--engine hyperframes` 则使用 HyperFrames。不写时不额外指定，已有包始终保持自己的引擎。制作工作台的项目页用「引擎」下拉框做同样的选择。
+`local-demo` 和“我的短片”换成已登记的参考 ID 和新制作名称。新制作使用独立的 `p-<UUID>` 永久编号，运行记录中的 `production` 返回实际编号；同标题再次开项会创建新制作。要操作已有新项目，使用 `--production <项目编号>` 或 `--continue <运行 ID>`。旧用法保留：`--as` 恰好匹配已有 slug 且绑定同一参考时沿用该项目，绑定别的参考则停止。`agent:plan` 使用同样参数时只预览，不创建目录。加上 `--engine film` 时，这一轮新建的代码视频包使用 film 引擎；`--engine hyperframes` 则使用 HyperFrames。不写时不额外指定，已有包始终保持自己的引擎。制作工作台的项目页用「引擎」下拉框做同样的选择。
 
 例如将 `my-face` 换成已有制作的 slug：
 

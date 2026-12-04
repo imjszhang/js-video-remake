@@ -171,7 +171,7 @@ export async function execute(parsed, env = process.env, deps = {}) {
     }
     if (parsed.command === 'start') {
         if (parsed.positionals.length !== 1) throw appError('INVALID_INPUT', 'start requires a reference id.');
-        if (!parsed.flags.as) throw appError('INVALID_INPUT', 'start requires --as <slug>.');
+        if (!parsed.flags.as) throw appError('INVALID_INPUT', 'start 需要 --as <制作名称>，编号会自动生成。');
         return ok(await startProduction(config, {
             refId: parsed.positionals[0],
             slug: parsed.flags.as,

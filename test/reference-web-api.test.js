@@ -79,8 +79,10 @@ test('reference API reads an empty catalog without creating data, imports local 
     assert.equal(started.status, 201);
     assert.deepEqual(started.data.production.referenceIds, ['local-demo']);
     list = await f.request();
-    assert.deepEqual(list.data.references[0].productions, ['remake-demo']);
-    assert.equal((await f.post('/start', { referenceId: 'local-demo', slug: 'remake-demo' })).status, 409);
+    assert.deepEqual(list.data.references[0].productions, [started.data.production.slug]);
+    const second = await f.post('/start', { referenceId: 'local-demo', slug: 'remake-demo' });
+    assert.equal(second.status, 201);
+    assert.notEqual(second.data.production.id, started.data.production.id);
     await fs.unlink(path.join(f.root, 'incoming/demo.mp4'));
     assert.equal((await f.post('/start', { referenceId: 'local-demo', slug: 'unavailable' })).status, 400);
     await assert.rejects(fs.access(path.join(f.root, 'productions/unavailable')), { code: 'ENOENT' });
@@ -252,12 +254,13 @@ test('reference management protects linked productions and works with missing or
     const f = await fixture(t);
     const file = await f.write('original.mp4');
     const reference = (await f.post('/import', { file })).data.references[0];
-    assert.equal((await f.post('/start', { referenceId: reference.id, slug: 'linked-demo' })).status, 201);
+    const started = await f.post('/start', { referenceId: reference.id, slug: 'linked-demo' });
+    assert.equal(started.status, 201);
     const before = await fs.readFile(path.join(f.root, 'catalog.json'), 'utf8');
     const result = await f.post('/remove', { referenceId: reference.id });
     assert.equal(result.status, 409);
     assert.equal(result.data.code, 'REFERENCE_IN_USE');
-    assert.match(result.data.error, /linked-demo/);
+    assert.ok(result.data.error.includes(started.data.production.slug));
     assert.equal(await fs.readFile(path.join(f.root, 'catalog.json'), 'utf8'), before);
     await fs.unlink(file);
     assert.equal((await f.post('/update', { referenceId: reference.id, title: '待恢复' })).status, 200);
@@ -286,7 +289,7 @@ test('linked references can be archived, tagged and restored without changing pr
     const f = await fixture(t);
     const file = await f.write('original.mp4');
     const reference = (await f.post('/import', { file })).data.references[0];
-    await f.post('/start', { referenceId: reference.id, slug: 'tagged-project' });
+    const started = await f.post('/start', { referenceId: reference.id, slug: 'tagged-project' });
     const before = JSON.parse(await fs.readFile(path.join(f.root, 'catalog.json'), 'utf8'));
     const sourceFile = path.join(f.root, reference.dir, 'SOURCE.json');
     const sourceBefore = await fs.readFile(sourceFile, 'utf8');
@@ -294,7 +297,7 @@ test('linked references can be archived, tagged and restored without changing pr
     let listed = (await f.request()).data.references[0];
     assert.equal(listed.archived, true);
     assert.deepEqual(listed.tags, ['产品', '镜头']);
-    assert.deepEqual(listed.productions, ['tagged-project']);
+    assert.deepEqual(listed.productions, [started.data.production.slug]);
     assert.ok(listed.videoUrl);
     const library = await readWebLibrary(f.root, { env: {} });
     assert.ok(library.referenceMedia[0].url);

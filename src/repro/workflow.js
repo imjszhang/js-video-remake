@@ -3,7 +3,8 @@ import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { appError } from '../errors.js';
-import { readCatalog, findProduction, findReference, writeCatalog } from '../catalog.js';
+import { readCatalog, findProduction, findReference, withCatalogTransaction } from '../catalog.js';
+import { assertProductionTitle } from '../production-identity.js';
 import { startProduction } from '../start.js';
 import { validateSpec } from './schema.js';
 import { storage, name, safeFile, readJson, writeJson, withLock, copyFile, jsonHash, fileHash } from './store.js';
@@ -492,25 +493,25 @@ async function instantiate(config, value, options, deps) {
     const bindings = options.references ? await readJson(config.workspace, options.references) : undefined;
     const references = await referencesFor(config, logicalRefs.length ? logicalRefs : options.ref ? [options.ref] : [], bindings);
     const workflow = await loadWorkflow(config, { workflowPath: options.workflow, configPath: options.agentConfig });
-    const slug = name(options.as);
+    const title = assertProductionTitle(options.as);
     const { production: item } = await withLock(config, 'catalog-repro', async () => {
-        const catalog = await readCatalog(config.catalogPath);
-        // Imported templates bind local reference files without requiring the original gateway.
-        for (const reference of references) {
-            if (findReference(catalog, reference.id)) continue;
-            name(reference.id);
-            const dir = `references/${reference.id}`;
-            const source = { schema: 'video-remake.source@1', ...reference.source, provider: { kind: 'local-binding' },
-                archiveVideoId: reference.id, platform: 'local', title: reference.id, canonicalUrl: '', boundAt: now() };
-            await writeJson(config.workspace, `${dir}/SOURCE.json`, source, { exclusive: true });
-            catalog.references.push({ id: reference.id, dir, archiveVideoId: reference.id, platform: 'local', status: 'bound' });
-        }
-        await writeCatalog(config.catalogPath, catalog);
-        return startProduction(config, { refId: references[0].id, slug });
+        await withCatalogTransaction(config.catalogPath, async catalog => {
+            // Imported templates bind local reference files without requiring the original gateway.
+            for (const reference of references) {
+                if (findReference(catalog, reference.id)) continue;
+                name(reference.id);
+                const dir = `references/${reference.id}`;
+                const source = { schema: 'video-remake.source@1', ...reference.source, provider: { kind: 'local-binding' },
+                    archiveVideoId: reference.id, platform: 'local', title: reference.id, canonicalUrl: '', boundAt: now() };
+                await writeJson(config.workspace, `${dir}/SOURCE.json`, source, { exclusive: true });
+                catalog.references.push({ id: reference.id, dir, archiveVideoId: reference.id, platform: 'local', status: 'bound' });
+            }
+        });
+        return startProduction(config, { refId: references[0].id, title });
     });
     const workspace = path.join(config.workspace, item.dir, 'project');
     await instantiateTemplate(config, template, { destination: workspace, inputs: Object.fromEntries(Object.entries(inputs).filter(([,v]) => v.type === 'text').map(([k,v]) => [k,v.value])) });
-    const state = { schema: 'video-remake.reproduction-run@2', id: `r_${randomUUID()}`, production: slug, kind: 'trial', status: 'prepared',
+    const state = { schema: 'video-remake.reproduction-run@2', id: `r_${randomUUID()}`, production: item.slug, kind: 'trial', status: 'prepared',
         spec, specHash: jsonHash(spec), references, workspace, workflow, workflowHash: jsonHash(workflow), agentConfig: options.agentConfig,
         capabilityRequirements: validateRequirements(template.manifest.capabilities || []),
         generationMode: 'project-replay', template: { id: templateIdentity(template), treeHash: templateHash(template) }, inputs, inputsHash: inputFingerprint(inputs),
@@ -535,27 +536,27 @@ async function generate(config, value, options, deps) {
     const currentProtocol = await reviewProtocolFingerprint();
     if (workflow.policy.reviewProtocolHash && workflow.policy.reviewProtocolHash !== currentProtocol) throw notReady('配置中的评审协议哈希已过期；新实验需明确使用当前协议。');
     workflow.policy.reviewProtocolHash = currentProtocol;
-    const slug = name(options.as);
+    const title = assertProductionTitle(options.as);
     // Fail before creating catalogue state when the chosen execution role is not usable.
     const resolvedExecutor = deps.runProjectAgent ? null : await resolveRole(config, workflow, 'executor', { target: options.target, agentConfig: options.agentConfig });
     const executionEnvironmentMode = resolvedExecutor?.target.harness.adapter === 'deepseek-harness' && process.platform === 'darwin' ? 'restricted-filesystem' : 'context-only';
     const { production: item } = await withLock(config, 'catalog-repro', async () => {
-        const catalog = await readCatalog(config.catalogPath);
-        for (const ref of references) {
-            if (findReference(catalog, ref.id)) continue;
-            name(ref.id);
-            const dir = `references/${ref.id}`;
-            await writeJson(config.workspace, `${dir}/SOURCE.json`, { schema: 'video-remake.source@1', ...ref.source,
-                provider: { kind: 'local-binding' }, archiveVideoId: ref.id, platform: 'local', title: ref.id, canonicalUrl: '', boundAt: now() }, { exclusive: true });
-            catalog.references.push({ id: ref.id, dir, archiveVideoId: ref.id, platform: 'local', status: 'bound' });
-        }
-        await writeCatalog(config.catalogPath, catalog);
-        return startProduction(config, { refId: references[0].id, slug });
+        await withCatalogTransaction(config.catalogPath, async catalog => {
+            for (const ref of references) {
+                if (findReference(catalog, ref.id)) continue;
+                name(ref.id);
+                const dir = `references/${ref.id}`;
+                await writeJson(config.workspace, `${dir}/SOURCE.json`, { schema: 'video-remake.source@1', ...ref.source,
+                    provider: { kind: 'local-binding' }, archiveVideoId: ref.id, platform: 'local', title: ref.id, canonicalUrl: '', boundAt: now() }, { exclusive: true });
+                catalog.references.push({ id: ref.id, dir, archiveVideoId: ref.id, platform: 'local', status: 'bound' });
+            }
+        });
+        return startProduction(config, { refId: references[0].id, title });
     });
     const id = `r_${randomUUID()}`;
     const workspace = path.join(storage(config), 'projects', id);
-    const assembled = await instantiateMethodRecipe(config, value, workspace, { spec, name: slug, applyMethod: !options.baseline });
-    const state = { schema: 'video-remake.reproduction-run@2', id, production: slug, kind: options.baseline ? 'baseline' : 'trial', methodApplied: !options.baseline, generationMode: 'method-generation', status: 'prepared',
+    const assembled = await instantiateMethodRecipe(config, value, workspace, { spec, name: item.slug, applyMethod: !options.baseline });
+    const state = { schema: 'video-remake.reproduction-run@2', id, production: item.slug, kind: options.baseline ? 'baseline' : 'trial', methodApplied: !options.baseline, generationMode: 'method-generation', status: 'prepared',
         spec, specHash: jsonHash(spec), inputs, inputsHash: inputFingerprint(inputs), references, workspace,
         workflow, workflowHash: jsonHash(workflow), agentConfig: options.agentConfig,
         target: options.target, method: assembled.recipe, scaffoldHash: assembled.scaffoldHash, targetHash: resolvedExecutor?.targetHash, executionEnvironmentMode,
@@ -793,7 +794,7 @@ export async function executeRepro(config, action, subject, options = {}, deps =
     }
     if (action === 'import') return { command: 'repro:import', ...(await importMethodRecipe(config, path.resolve(config.workspace, subject), options)) };
     if (action === 'migrate') { if (!options.dryRun) throw appError('REPRO_MIGRATION_REQUIRED', '旧工程迁移写入已停用；使用 method-migrate 检查拆分，旧包仍可 dry-run 检查。'); const { migrateLegacy } = await import('./migrate.js'); return migrateLegacy(config, subject, options); }
-    const lockKey = ['instantiate','trial','generate','replay'].includes(action) ? name(options.as) : action === 'publish' ? name(options.production) : name(subject);
+    const lockKey = ['instantiate','trial','generate','replay'].includes(action) ? `create-${jsonHash(assertProductionTitle(options.as))}` : action === 'publish' ? name(options.production) : name(subject);
     return withLock(config, lockKey, async () => {
         if (action === 'init') return init(config, subject, options);
         if (action === 'replay') return instantiate(config, subject, options, deps);

@@ -5,6 +5,7 @@ import { resolveConfig } from '../config.js';
 import { loadAgentConfig } from '../agent-config.js';
 import { readCatalog } from '../catalog.js';
 import { appError } from '../errors.js';
+import { assertProductionTitle } from '../production-identity.js';
 import { loadWorkflow, validateWorkflow, createStagedWorkflow } from './config.js';
 import { executeRepro, listReproductions, loadRun, summarizeRun } from './workflow.js';
 import { projectAgentStatus } from './runner.js';
@@ -70,7 +71,8 @@ function jobInput(value) {
     const options = value.options || {};
     if (!options || typeof options !== 'object' || Array.isArray(options)) throw failure('INVALID_INPUT', 'options 必须是对象。');
     for (const key of Object.keys(options)) if (!actions[value.action].includes(key)) throw failure('INVALID_INPUT', `不支持的操作参数: ${key}`);
-    for (const key of ['as', 'name', 'production', 'ref']) if (options[key] !== undefined && (typeof options[key] !== 'string' || !identifier.test(options[key]))) throw failure('INVALID_INPUT', `${key} 必须是项目标识。`);
+    if (options.as !== undefined) options.as = assertProductionTitle(options.as);
+    for (const key of ['name', 'production', 'ref']) if (options[key] !== undefined && (typeof options[key] !== 'string' || !identifier.test(options[key]))) throw failure('INVALID_INPUT', `${key} 必须是项目标识。`);
     for (const key of ['stage', 'shot', 'until']) if (options[key] !== undefined && (typeof options[key] !== 'string' || !scopeIdentifier.test(options[key]) || ['constructor', 'prototype', '__proto__'].includes(options[key]))) throw failure('INVALID_INPUT', `${key} 必须是安全的阶段或镜头标识。`);
     if (options.feedback !== undefined) {
         if (value.action === 'method-revise') {
@@ -82,7 +84,7 @@ function jobInput(value) {
     if (options.step !== undefined && typeof options.step !== 'boolean') throw failure('INVALID_INPUT', 'step 必须是布尔值。');
     if (options.version !== undefined && (!Number.isSafeInteger(options.version) || options.version < 1)) throw failure('INVALID_INPUT', 'version 必须是正整数。');
     if (value.action === 'method-revise' && (!options.name || !options.version || !options.feedback?.length)) throw failure('INVALID_INPUT', '方法修订需要新版本名称、版本号与反馈记录。');
-    if (value.action === 'generate' && (!options.specValue || typeof options.specValue !== 'object' || Array.isArray(options.specValue) || !options.ref || !options.as)) throw failure('INVALID_INPUT', '空工程生成需要独立的任务规格、参考视频和新制作标识。');
+    if (value.action === 'generate' && (!options.specValue || typeof options.specValue !== 'object' || Array.isArray(options.specValue) || !options.ref || !options.as)) throw failure('INVALID_INPUT', '空工程生成需要独立的任务规格、参考视频和新制作名称。');
     return { action: value.action, subject, options };
 }
 

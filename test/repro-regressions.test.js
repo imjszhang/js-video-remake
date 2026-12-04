@@ -41,11 +41,11 @@ test('changed reference and stale media invalidate acceptance before extraction 
     const f = await fixture(t);
     await f.candidate();
     await f.acceptTrial();
-    const trial = await f.load('student-demo');
+    const trial = await f.load(f.productionId('student-demo'));
     await write(trial.workspace, 'outputs/final.mp4', 'new media after approval');
-    await f.execute('check', 'student-demo');
-    await assert.rejects(f.execute('publish', template, { production: 'student-demo' }), { code: 'REPRO_NOT_READY' });
-    const updated = await f.load('student-demo');
+    await f.execute('check', f.productionId('student-demo'));
+    await assert.rejects(f.execute('publish', template, { production: f.productionId('student-demo') }), { code: 'REPRO_NOT_READY' });
+    const updated = await f.load(f.productionId('student-demo'));
     assert.equal(updated.review, undefined);
     const teacherState = await f.load(teacher);
     await fs.writeFile(teacherState.references[0].source.videoPath, 'changed reference');
@@ -64,13 +64,13 @@ test('tampered evidence files cannot be reused to extract or publish', async t =
     assert.equal(failedTeacher.technical.checks.find(check => check.id === 'evidence:integrity').passed, false);
     assert.equal(failedTeacher.technical.evidence, undefined);
     await f.acceptTrial();
-    const trial = await f.load('student-demo');
+    const trial = await f.load(f.productionId('student-demo'));
     const trialEvidence = path.join(trial.technical.evidenceRoot, trial.technical.evidence.items[0].path);
     await fs.chmod(trialEvidence, 0o600);
     await fs.writeFile(trialEvidence, 'changed trial evidence');
-    await assert.rejects(f.execute('check', 'student-demo'), { code: 'REPRO_CHECK_FAILED' });
-    await assert.rejects(f.execute('publish', template, { production: 'student-demo' }), { code: 'REPRO_NOT_READY' });
-    const failedTrial = await f.load('student-demo');
+    await assert.rejects(f.execute('check', f.productionId('student-demo')), { code: 'REPRO_CHECK_FAILED' });
+    await assert.rejects(f.execute('publish', template, { production: f.productionId('student-demo') }), { code: 'REPRO_NOT_READY' });
+    const failedTrial = await f.load(f.productionId('student-demo'));
     assert.equal(failedTrial.technical.checks.find(check => check.id === 'evidence:integrity').passed, false);
 });
 
@@ -79,15 +79,15 @@ test('editing or deleting completed source invalidates its review and blocks pub
         const f = await fixture(t);
         await f.candidate();
         await f.acceptTrial();
-        const trial = await f.load('student-demo');
+        const trial = await f.load(f.productionId('student-demo'));
         if (mutation === 'edit') await write(trial.workspace, 'src/index.html', '<html>Different approved source</html>');
         else if (mutation === 'delete') await fs.rm(path.join(trial.workspace, 'scripts/render.mjs'));
         else await write(trial.workspace, 'src/extra.js', 'console.log("unexecuted code");');
-        await assert.rejects(f.execute('check', 'student-demo'), { code: 'REPRO_CHECK_FAILED' });
-        const invalidated = await f.load('student-demo');
+        await assert.rejects(f.execute('check', f.productionId('student-demo')), { code: 'REPRO_CHECK_FAILED' });
+        const invalidated = await f.load(f.productionId('student-demo'));
         assert.equal(invalidated.technical.checks.find(check => check.id === 'source:checkpoint').passed, false);
         assert.equal(invalidated.review, undefined);
-        await assert.rejects(f.execute('publish', template, { production: 'student-demo' }), { code: 'REPRO_NOT_READY' });
+        await assert.rejects(f.execute('publish', template, { production: f.productionId('student-demo') }), { code: 'REPRO_NOT_READY' });
         await assert.rejects(fs.access(path.join(f.workspace, 'reproductions/releases/demo/v1.json')), { code: 'ENOENT' });
     }
 });
@@ -135,13 +135,13 @@ test('saved reviews with empty criteria or forged evidence IDs cannot authorize 
         const f = await fixture(t);
         await f.candidate();
         await f.acceptTrial();
-        const trial = await f.load('student-demo');
+        const trial = await f.load(f.productionId('student-demo'));
         if (mutation === 'empty') trial.review.checks = [];
         else trial.review.checks[0].evidenceIds = ['subject:frame:invented', 'reference:frame:invented'];
         await write(f.agentHome, `repro/runs/${trial.id}/state.json`, trial);
-        const checked = await f.execute('check', 'student-demo');
+        const checked = await f.execute('check', f.productionId('student-demo'));
         assert.equal(checked.run.review, undefined);
-        await assert.rejects(f.execute('publish', template, { production: 'student-demo' }), error => ['REPRO_INVALID', 'REPRO_NOT_READY'].includes(error.code));
+        await assert.rejects(f.execute('publish', template, { production: f.productionId('student-demo') }), error => ['REPRO_INVALID', 'REPRO_NOT_READY'].includes(error.code));
         await assert.rejects(fs.access(path.join(f.workspace, 'reproductions/releases/demo/v1.json')), { code: 'ENOENT' });
     }
 });
@@ -264,14 +264,14 @@ test('method revisions retain all development inputs and reference lineage', asy
     await f.execute('extract', teacher, { name: 'demo', version: 1 });
     const generate = (version, slug, inputs) => f.execute('generate', `demo@${version}`, { as: slug, spec: 'spec.json', ref: 'youtube-fixture', inputs, run: true });
     await generate(1, 'first-feedback', 'student-inputs.json');
-    f.reviewStatus = 'fail'; await f.execute('judge', 'first-feedback');
-    const first = await f.load('first-feedback');
-    await f.execute('extract', teacher, { name: 'demo', version: 2, feedback: 'first-feedback' });
+    f.reviewStatus = 'fail'; await f.execute('judge', f.productionId('first-feedback'));
+    const first = await f.load(f.productionId('first-feedback'));
+    await f.execute('extract', teacher, { name: 'demo', version: 2, feedback: f.productionId('first-feedback') });
     await write(f.workspace, 'second-feedback.json', { title: 'Second development case' });
     await generate(2, 'second-feedback', 'second-feedback.json');
-    await f.execute('judge', 'second-feedback');
-    const second = await f.load('second-feedback');
-    await f.execute('extract', teacher, { name: 'demo', version: 3, feedback: 'second-feedback' });
+    await f.execute('judge', f.productionId('second-feedback'));
+    const second = await f.load(f.productionId('second-feedback'));
+    await f.execute('extract', teacher, { name: 'demo', version: 3, feedback: f.productionId('second-feedback') });
     const record = await read(f.workspace, 'reproductions/methods/demo/v3/method-record.json');
     assert.ok(record.provenance.developmentInputs.includes(first.inputsHash), 'ancestor development inputs remain visible');
     assert.ok(record.provenance.developmentInputs.includes(second.inputsHash));
@@ -279,8 +279,8 @@ test('method revisions retain all development inputs and reference lineage', asy
     assert.equal(record.provenance.feedback.runId, second.id);
     f.reviewStatus = 'pass';
     await generate(3, 'reused-development', 'student-inputs.json');
-    await f.execute('judge', 'reused-development');
-    await assert.rejects(f.execute('publish', 'demo@3', { production: 'reused-development' }), { code: 'REPRO_NOT_READY' });
+    await f.execute('judge', f.productionId('reused-development'));
+    await assert.rejects(f.execute('publish', 'demo@3', { production: f.productionId('reused-development') }), { code: 'REPRO_NOT_READY' });
 });
 
 test('a historical exported template can explicitly replay with local bindings on a host without archive access', async t => {
@@ -301,8 +301,8 @@ test('a historical exported template can explicitly replay with local bindings o
     await fs.cp(exported.root, history, { recursive: true });
     const trial = await executeRepro(config, 'replay', template, { as: 'fresh-trial', run: true, inputs: 'fresh-inputs.json', references: 'bindings.json' }, f.deps);
     assert.equal(trial.run.status, 'external-review');
-    const reviewed = await executeRepro(config, 'judge', 'fresh-trial', {}, f.deps);
+    const reviewed = await executeRepro(config, 'judge', trial.run.production, {}, f.deps);
     assert.equal(reviewed.run.status, 'passed');
     assert.equal(reviewed.run.generationMode, 'project-replay');
-    await assert.rejects(executeRepro(config, 'publish', template, { production: 'fresh-trial' }, f.deps), { code: 'REPRO_NOT_READY' });
+    await assert.rejects(executeRepro(config, 'publish', template, { production: trial.run.production }, f.deps), { code: 'REPRO_NOT_READY' });
 });

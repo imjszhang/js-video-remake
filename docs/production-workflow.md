@@ -8,14 +8,16 @@
 
 ```bash
 node cli/remake.js reference:import /path/to/reference.mp4 --id demo --title '参考视频'
-node cli/remake.js start local-demo --as my-video
-node cli/remake.js video:new my-video --width 1080 --height 1920 --fps 30 --duration 10
+node cli/remake.js start local-demo --as '我的短片'
+# 将下面的值替换为 start 输出的完整项目编号，再执行后续命令
+production_id='p-替换为实际UUID'
+node cli/remake.js video:new "$production_id" --width 1080 --height 1920 --fps 30 --duration 10
 ```
 
-`start` 建立 `BRIEF.md`、`TREATMENT.md`、`PROGRESS.md`、`assets/`、`drafts/` 和空的 `videos/`；同一参考可创建多份制作。也可以不先 `start`，直接让 Agent 开项并在制作过程中把进度写回项目：
+`start` 为每次新制作生成完整的 `p-<UUID>` 永久编号，`id` 与 `slug` 均使用该编号，目录为 `productions/<项目编号>/`。`--as` 是可读名称，可使用中文；名称不是后续命令的定位参数。结果中返回实际编号，人类可读输出也给出下一步命令。新目录中的 `PROJECT.json` 保存永久身份，台账记录相同 ID；随后建立 `BRIEF.md`、`TREATMENT.md`、`PROGRESS.md`、`assets/`、`drafts/` 和空的 `videos/`；同一参考可创建多份制作。也可以不先 `start`，直接让 Agent 开项并在制作过程中把进度写回项目：
 
 ```bash
-node cli/remake.js agent:run --reference local-demo --as my-video \
+node cli/remake.js agent:run --reference local-demo --as '我的短片' \
   --instruction '按这条参考复刻一条竖屏短片'
 ```
 
@@ -23,16 +25,22 @@ node cli/remake.js agent:run --reference local-demo --as my-video \
 
 素材流程为：生成或准备文件 → `media:land` 登记到制作 → `video:add` 复制进包 → 在场景中使用，详见[素材生成](media-providers.md)。字幕需要先有转写结果，才能执行 `captions`；这些是按需操作，不是创建包后必须依次执行的步骤。
 
+## 多设备编号与旧制作兼容
+
+不同设备可离线创建同名制作，每次仍获得独立的永久编号。编号不依赖设备名称或本地计数器。复制已有制作时应保留根目录的 `PROJECT.json`，不要重新生成身份；当前版本不提供自动同步、项目合并或迁移登记。使用同一 `.video` 模板创建新制作时会生成新项目 ID，模板自己的 ID 与版本保持原样。
+
+旧制作继续按已有 slug 和目录使用，查询、启动服务或更新程序都不会自动补 ID、改目录或修改冻结的视频包。下文 `<slug>` 对新制作指返回的完整项目编号，对旧制作仍指原 slug。`start --as` 若恰好命中已有旧 slug，仍拒绝重复创建；不要用名称猜测项目，使用 `list`、`get` 或项目页完整编号定位。
+
 ## 检查、预览与登记
 
 完成包内源码和素材后，在项目根目录运行：
 
 ```bash
-node cli/remake.js check my-video
-node cli/remake.js studio my-video
-node cli/remake.js timeline my-video --json
-node cli/remake.js video:render my-video
-node cli/remake.js video:import my-video
+node cli/remake.js check "$production_id"
+node cli/remake.js studio "$production_id"
+node cli/remake.js timeline "$production_id" --json
+node cli/remake.js video:render "$production_id"
+node cli/remake.js video:import "$production_id"
 ```
 
 `video:import` 将渲染结果登记为草稿，随后可在网页「成片放映」查看。上面示例按制作中只有一个包编写；有多个包时用 `--video <名字>` 选择版本。`studio` 打开交互预览，`timeline` 查看时间轴，两者都不是渲染的前置步骤。
@@ -69,7 +77,7 @@ node cli/remake.js video:import my-video
 | `video:list <slug>` | 列出各版本是否已安装、已渲染、已导入 |
 | `video:pack <slug> [--video 名字 --out x.video]` | 把模板包打成 `.video`，默认写到 `deliverables/` |
 | `video:template <slug> [--video 名字 --title 名称]` | 把复刻工程另存为可替换口播和音乐的模板，原包保留。新包里原来的 `build` 会保留为 `film:build`，并在模板构建前运行 |
-| `video:unpack <文件.video> [--as 制作标识]` | 导入外部模板并新建制作，默认使用模板 id；不安装依赖、不执行模板脚本 |
+| `video:unpack <文件.video> [--as 制作名称]` | 每次导入都分配新项目编号，名称默认沿用模板标题；不安装依赖、不执行模板脚本 |
 | `video:generate <slug> --video 包名 --title 名称 --prompt 描述 [--target Agent --mode derive\|revise]` | 用提示词调用 Agent；默认创建独立模板 v1，revise 迭代同一模板，并检查、生成静态预览 |
 | `video:remix <slug> --title 名称 [--video 包名 --style 样式.json]` | 低层复制与公共样式兼容命令，恢复默认输入并保留原包 |
 
@@ -83,11 +91,11 @@ node cli/remake.js video:import my-video
 
 每次预览生成后，用 `compare` 将新版放上方、固定基准放下方，生成 1080×1920 的竖屏对比视频。它复用现成 MP4，由锁定的 HyperFrames 合成；两段画面完整适配，不裁切人物、字幕和动效。输出帧率沿用上方视频，深色背景与标签填充横屏画面外的空间，只播放指定的一条音轨，默认上方。
 
-首次明确指定两个输入。以下沿用上面的 `my-video` 制作，假定 `code-v1` 已渲染并登记；将原片路径替换为真实文件，`--duration` 不得超过任一输入的剩余时长。相对路径按工作区解析：
+首次明确指定两个输入。以下沿用上面的 `$production_id` 制作，假定 `code-v1` 已渲染并登记；将原片路径替换为真实文件，`--duration` 不得超过任一输入的剩余时长。相对路径按工作区解析：
 
 ```bash
-node cli/remake.js compare my-video \
-  --top productions/my-video/drafts/code-v1/code-v1.mp4 \
+node cli/remake.js compare "$production_id" \
+  --top "productions/$production_id/drafts/code-v1/code-v1.mp4" \
   --bottom /path/to/reference.mp4 \
   --duration 10 \
   --top-label '复刻 v1' \
@@ -97,8 +105,8 @@ node cli/remake.js compare my-video \
 后续每次仍明确指定新版视频，省略 `--bottom` 即复用最近一次对比记录中的固定基准；CLI 会校验基准文件的 SHA-256，文件变化时需重新明确指定 `--bottom`。例如用 `video:fork` 开新版本，完成修改、渲染并登记 `code-v2` 后：
 
 ```bash
-node cli/remake.js compare my-video \
-  --top productions/my-video/drafts/code-v2/code-v2.mp4 \
+node cli/remake.js compare "$production_id" \
+  --top "productions/$production_id/drafts/code-v2/code-v2.mp4" \
   --duration 10 \
   --top-label '复刻 v2'
 ```
@@ -115,6 +123,7 @@ node cli/remake.js compare my-video \
 
 ```text
 references/{platform}-{videoId}/SOURCE.json
+productions/<slug>/PROJECT.json               新制作的永久身份，旧制作可没有
 productions/<slug>/{BRIEF,TREATMENT,PROGRESS}.md
 productions/<slug>/assets/{image,video,audio}/, ledger.json, <id>.transcript.json
 productions/<slug>/videos/<名字>-vN/{package.json,package-lock.json,video.json,index.html,assets/,renders/}

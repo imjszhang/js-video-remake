@@ -224,7 +224,7 @@ export function createReferenceController({ root, deps = {} }) {
                     json(response, 201, await withWrite(() => scanReferences(config, options)));
                 } else if (pathname === `${ROOT}/start`) {
                     const referenceId = text(body.referenceId, '参考标识');
-                    const slug = text(body.slug, '制作标识');
+                    const slug = text(body.slug, '制作名称');
                     const result = await withWrite(async () => {
                         const reference = (await listReferences(config)).references.find(item => item.id === referenceId);
                         if (!reference) throw appError('NOT_FOUND', '参考视频不存在，请刷新清单。');

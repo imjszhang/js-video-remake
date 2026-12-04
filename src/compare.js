@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
-import { readCatalog, writeCatalog, findProduction } from './catalog.js';
+import { readCatalog, withCatalogTransaction, findProduction } from './catalog.js';
 import { appError } from './errors.js';
 import { writeComparisonProject } from './compare-template.js';
 import { HYPERFRAMES_VERSION } from './repro/project.js';
@@ -156,36 +156,14 @@ function verifyOutput(media, fps, frames) {
 }
 
 async function publishComparison(config, slug, versionNumber, comparison) {
-    // Only serialize comparison publication; rendering and probing stay concurrent.
-    const lock = `${config.catalogPath}.compare-lock`;
-    const deadline = Date.now() + 10000;
-    while (true) {
-        try {
-            await fs.mkdir(lock);
-            break;
-        } catch (error) {
-            if (error.code !== 'EEXIST') throw error;
-            if (Date.now() >= deadline) {
-                throw appError('COMPARE_CATALOG_BUSY', `等待对比目录登记锁超过 10 秒: ${lock}。当前版本已保留，catalog 未更新。`);
-            }
-            await new Promise((resolve) => setTimeout(resolve, 50));
-        }
-    }
-    try {
-        const fresh = await readCatalog(config.catalogPath);
+    // Rendering stays concurrent; publish against the latest shared catalog.
+    return withCatalogTransaction(config.catalogPath, fresh => {
         const current = findProduction(fresh, slug);
         if (!current) throw invalid(`制作项目在渲染期间被移除: ${slug}`);
         const currentVersion = Number(String(current.comparison?.version ?? '0').replace(/^v/, ''));
-        if (currentVersion < versionNumber) {
-            current.comparison = comparison;
-            const pendingCatalog = path.join(lock, 'catalog.json');
-            await writeCatalog(pendingCatalog, fresh);
-            await fs.rename(pendingCatalog, config.catalogPath);
-        }
+        if (currentVersion < versionNumber) current.comparison = comparison;
         return current;
-    } finally {
-        await fs.rm(lock, { recursive: true, force: true });
-    }
+    });
 }
 
 export async function compareProduction(config, {

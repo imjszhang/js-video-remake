@@ -79,7 +79,8 @@ export function printHuman(result, write = (line) => process.stdout.write(`${lin
             for (const check of data.readiness.checks) write(`${check.status}: ${check.name} — ${check.message}`);
         } else if (data.plan) {
             write(`目标: ${data.plan.target.name}${data.plan.enabled ? '' : '（已禁用）'}`);
-            if (data.plan.production) write(`制作: ${data.plan.production}${data.plan.pendingProduction ? '（运行时建立）' : ''}`);
+            if (data.plan.productionTitle) write(`名称: ${data.plan.productionTitle}`);
+            if (data.plan.production) write(`制作: ${data.plan.production}${data.plan.pendingProduction ? '（预览编号，未保留；运行时分配正式编号）' : ''}`);
             write(`工作区: ${data.plan.workspace}`);
             write(`权限: ${data.plan.target.harness.permission}`);
             if (data.plan.hubPlan) write(`MCP: ${data.plan.hubPlan.server.name}（${data.plan.hubPlan.server.enabledTools.length} 个工具；运行前检查连接）`);
@@ -199,9 +200,11 @@ export function printHuman(result, write = (line) => process.stdout.write(`${lin
         return;
     }
     if (data?.command === 'start') {
-        write(`已创建制作: ${data.production.slug}`);
+        write(`已创建制作: ${data.production.title || data.production.slug}`);
+        write(`项目编号: ${data.production.id || data.production.slug}`);
         write(`参考: ${data.production.referenceIds.join(', ')}`);
         write(`目录: ${data.production.dir}`);
+        write(`下一步: remake video:new ${data.production.slug}`);
         return;
     }
     if (data?.command === 'list') {
@@ -218,7 +221,7 @@ export function printHuman(result, write = (line) => process.stdout.write(`${lin
         if (data.productions.length) {
             write('制作:');
             for (const item of data.productions) {
-                write(`  ${item.slug}  ${item.status.padEnd(13)}  ${item.referenceIds.join(',')}`);
+                write(`  ${item.slug}  ${item.status.padEnd(13)}  ${item.referenceIds.join(',')}${item.title ? `  ${item.title}` : ''}`);
             }
         }
         return;
@@ -231,6 +234,8 @@ export function printHuman(result, write = (line) => process.stdout.write(`${lin
             return;
         }
         write(`${data.production.slug}  ${data.production.status}`);
+        if (data.production.title) write(`名称: ${data.production.title}`);
+        if (data.production.id) write(`项目编号: ${data.production.id}`);
         write(`参考: ${data.production.referenceIds.join(', ')}`);
         write(`目录: ${data.production.dir}`);
         if (data.production.deliverable) write(`交付: ${data.production.deliverable.dir}`);
@@ -386,6 +391,8 @@ export function printHuman(result, write = (line) => process.stdout.write(`${lin
     }
     if (data?.command === 'video:unpack') {
         write(`已导入模板并创建制作 ${data.slug}: ${data.dir}（${data.files} 个文件）`);
+        if (data.title) write(`名称: ${data.title}`);
+        write(`项目编号: ${data.id || data.slug}`);
         write('放映室已可查看项目；准备素材并渲染后才能播放。');
         const nextCmd = data.engine === 'film@1'
             ? 'npm run inputs -- --init、npm run build'

@@ -36,6 +36,8 @@ reproduction-capabilities.local.json
 
 # Private workspace data stays local, including project source and metadata.
 /catalog.json
+/catalog.json.lock
+/catalog.json.*.tmp
 /voices.json
 /voices/
 /sources.json

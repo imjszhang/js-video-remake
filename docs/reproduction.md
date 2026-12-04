@@ -86,9 +86,11 @@ node cli/remake.js repro:generate explainer-method@1 \
   --ref youtube-nFRYgfitomc \
   --spec task.json \
   --inputs inputs.json
-node cli/remake.js repro:run learning-method-trial
-node cli/remake.js repro:judge learning-method-trial
+node cli/remake.js repro:run <返回的制作ID>
+node cli/remake.js repro:judge <返回的制作ID>
 ```
+
+`--as` 是制作名称，可使用中文；每次新建都会分配完整的 `p-UUID`，返回结果的 `run.production` 是后续操作使用的制作 ID。同名制作互相独立；已有制作继续使用原 slug。`repro:replay` 创建历史回放时也使用此规则，方法 ID 和模板版本保持原来的含义。
 
 `repro:generate --run` 在创建后立即执行。`repro:instantiate` 与 `repro:trial` 只接受新方法配方，分别对应创建和创建后执行；不再隐式复制历史完整工程模板。任务规格必须显式给出，文件输入使用工作区内相对路径。已有参考来自本项目 source provider，yt-study-archive 仍只是可选数据源实现。
 
@@ -115,11 +117,11 @@ node cli/remake.js repro:judge learning-method-trial
 `run` 推进合法阶段；`--step` 仅执行下一阶段操作，`--until` 在指定阶段后停止。这些参数不能跳过前置检查。`--stage` 和 `--shot` 用于明确作用范围：
 
 ```sh
-node cli/remake.js repro:run learning-method-trial --step
-node cli/remake.js repro:run learning-method-trial --until prototypes
-node cli/remake.js repro:check learning-method-trial --stage shots --shot shot-02
-node cli/remake.js repro:repair learning-method-trial --stage shots --shot shot-02
-node cli/remake.js repro:status learning-method-trial --json
+node cli/remake.js repro:run <返回的制作ID> --step
+node cli/remake.js repro:run <返回的制作ID> --until prototypes
+node cli/remake.js repro:check <返回的制作ID> --stage shots --shot shot-02
+node cli/remake.js repro:repair <返回的制作ID> --stage shots --shot shot-02
+node cli/remake.js repro:status <返回的制作ID> --json
 ```
 
 修改镜头表会使依赖它的阶段证据失效；共享场景、相机工具或未知依赖变化按保守原则使相关镜头、整合与最终评审失效。最终提交要求所有必需镜头的证据与当前源码匹配。旧快照和旧评审保留供追溯，不能作为新提交通过的依据。
@@ -131,11 +133,11 @@ node cli/remake.js repro:status learning-method-trial --json
 ## 制作、修复与恢复
 
 ```sh
-node cli/remake.js repro:status learning-method-trial --json
-node cli/remake.js repro:logs learning-method-trial
-node cli/remake.js repro:check learning-method-trial --evidence
-node cli/remake.js repro:repair learning-method-trial
-node cli/remake.js repro:judge learning-method-trial
+node cli/remake.js repro:status <返回的制作ID> --json
+node cli/remake.js repro:logs <返回的制作ID>
+node cli/remake.js repro:check <返回的制作ID> --evidence
+node cli/remake.js repro:repair <返回的制作ID>
+node cli/remake.js repro:judge <返回的制作ID>
 ```
 
 旧整片流程在模型执行成功后自动渲染并进行技术检查。分阶段流程先收集相应阶段证据，在提交阶段生成最终成片。手动 `repro:render` 用于制作已完成、渲染设施失败后的重试，不替代模型制作。`repair` 由同一执行角色依据失败证据修复；主持代理直接编辑产物会构成外部协助。配方改进必须形成新版本与新实验，不能偷偷更改正在执行的冻结输入。
@@ -199,7 +201,7 @@ node cli/remake.js repro:export sample-learning@6 --to reproductions/exports/lea
 ```sh
 node cli/remake.js repro:method-revise explainer-method@1 \
   --name explainer-method --version 2 \
-  --feedback first-trial --feedback second-trial
+  --feedback <反馈制作ID1> --feedback <反馈制作ID2>
 ```
 
 `--feedback` 可以重复，也可以使用逗号分隔。工作台可选择同一冻结方法版本的多份已结束反馈记录，保留各次阶段提交和评审。修订仅输入方法文档及报告快照，不复制试跑源码或场景。草稿和归因记录保存在独立研发目录，费用单独记账。

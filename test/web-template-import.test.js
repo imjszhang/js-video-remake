@@ -29,7 +29,7 @@ async function serve(t) {
         await fs.rm(root, { recursive: true, force: true });
     });
     const base = `http://127.0.0.1:${server.address().port}`;
-    const upload = (data, slug = '', headers = {}) => fetch(`${base}/api/templates/import${slug ? `?slug=${slug}` : ''}`, {
+    const upload = (data, slug = '', headers = {}) => fetch(`${base}/api/templates/import${slug ? `?slug=${encodeURIComponent(slug)}` : ''}`, {
         method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Remake-Action': 'import', ...headers }, body: data,
     });
     return { root, base, upload };
@@ -40,7 +40,8 @@ test('web imports an external template and exposes its project without executing
     const response = await f.upload(template());
     assert.equal(response.status, 201);
     const result = await response.json();
-    assert.equal(result.slug, 'demo');
+    assert.match(result.slug, /^p-[0-9a-f-]{36}$/);
+    assert.equal(result.id, result.slug);
     assert.equal(result.installed, false);
     const projects = await (await fetch(`${f.base}/api/projects`)).json();
     assert.equal(projects.projects.length, 1);
@@ -48,19 +49,19 @@ test('web imports an external template and exposes its project without executing
     assert.equal(projects.projects[0].templatePackages.length, 1);
     await assert.rejects(fs.stat(path.join(f.root, result.dir, 'node_modules')), { code: 'ENOENT' });
     const duplicate = await f.upload(template());
-    assert.equal(duplicate.status, 409);
-    assert.match((await duplicate.json()).error, /已有|存在/);
+    assert.equal(duplicate.status, 201);
+    assert.notEqual((await duplicate.json()).id, result.id);
     assert.equal((await f.upload(template(), 'another')).status, 201);
 });
 
-test('web rejects cross-site uploads, invalid bodies and invalid slugs without creating projects', async (t) => {
+test('web rejects cross-site uploads, invalid bodies and invalid titles without creating projects', async (t) => {
     const f = await serve(t);
     assert.equal((await f.upload(template(), '', { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
     assert.equal((await f.upload(template(), '', { 'X-Remake-Action': '' })).status, 403);
     assert.equal((await f.upload(template(), '', { 'Content-Type': 'text/plain' })).status, 415);
     assert.equal((await f.upload(Buffer.alloc(0))).status, 400);
     assert.equal((await f.upload(Buffer.from('broken'))).status, 400);
-    assert.equal((await f.upload(template(), '../escape')).status, 400);
+    assert.equal((await f.upload(template(), 'contains\nnewline')).status, 400);
     const projects = await (await fetch(`${f.base}/api/projects`)).json();
     assert.deepEqual(projects.projects, []);
 });
@@ -82,5 +83,7 @@ test('concurrent web imports keep both projects in the catalog', async (t) => {
     const responses = await Promise.all([f.upload(template('first')), f.upload(template('second'))]);
     assert.deepEqual(responses.map(response => response.status), [201, 201]);
     const catalog = JSON.parse(await fs.readFile(path.join(f.root, 'catalog.json'), 'utf8'));
-    assert.deepEqual(catalog.productions.map(project => project.slug).sort(), ['first', 'second']);
+    const results = await Promise.all(responses.map(response => response.json()));
+    assert.equal(new Set(results.map(result => result.id)).size, 2);
+    assert.deepEqual(catalog.productions.map(project => project.slug).sort(), results.map(result => result.slug).sort());
 });

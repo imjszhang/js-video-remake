@@ -168,6 +168,9 @@
 .project-identity { min-width: 0; }
 .project-identity .eyebrow { color: var(--ink-4); }
 .project-identity h2 { font-size: 22px; font-weight: 560; letter-spacing: -0.2px; color: var(--ink-1); }
+.project-number { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; color: var(--ink-4); font-size: 11px; }
+.project-number code { overflow-wrap: anywhere; user-select: all; }
+.project-number .btn { padding: 3px 7px; font-size: 11px; }
 .project-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding-top: 4px; }
 .status-badge {
     background: var(--surface-3);

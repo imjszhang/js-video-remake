@@ -101,10 +101,10 @@ Commands:
   repro:method-freeze <dir>   Freeze a reviewed method directory (--name NAME --version N)
   repro:method-revise <id>    Draft a new method revision from recorded feedback (--feedback SLUG, repeatable)
   repro:asset-freeze <dir>    Freeze an approved generic asset pack (--name NAME --version N)
-  repro:generate <name@N>    Create a blank project (--as SLUG --spec FILE --inputs FILE --ref ID [--run])
+  repro:generate <name@N>    新建独立制作，名称由 --as NAME 指定并返回永久 ID（--spec FILE --inputs FILE --ref ID [--run]）
   repro:instantiate <name@N> Alias for method generation (requires task specification)
   repro:trial <name@N>       Generate and execute using a method recipe
-  repro:replay <name@N>      Explicit historical project replay (--as SLUG --inputs FILE [--run])
+  repro:replay <name@N>      创建历史工程回放，名称由 --as NAME 指定并返回永久 ID（--inputs FILE [--run]）
   repro:run <production>     Execute the project with its configured role
   repro:retry <production>   Start a fresh bounded attempt, preserving prior work
   repro:resume <production>  Resume an unchanged interrupted checkpoint
@@ -155,7 +155,7 @@ Reproduction options:
   doctor                      检查本地清单、所选数据源与工具
   ingest <url>                Queue via source API, poll, then bind
   bind <video_id>             Bind an already-downloaded archive entry
-  start <ref_id> --as <slug>  Create a production (Brief, assets, drafts, videos/)
+  start <ref_id> --as <名称>  新建制作并返回永久项目编号；名称支持中文
   list                        List references and productions
   get <id|slug>               Show one reference or production
   paths                       Print workspace, asset-root, and local tools
@@ -179,7 +179,7 @@ Reproduction options:
   video:add <slug> --id ASSET Copy a ledger asset into a package [--video NAME --force]
   video:pack <slug>           Pack a template package into deliverables/<slug>/templates/<id>-vN.video [--video NAME --out FILE.video --force]
   video:template <slug>       把复刻工程收成可填写口播和音乐的模板，原包保留 [--video 包名 --title 名称 --as 目录名 --skip-install]
-  video:unpack <FILE.video>   导入外部模板并新建制作 [--as SLUG]；不执行安装或脚本
+  video:unpack <FILE.video>   导入外部模板并分配新项目编号 [--as 名称]；不执行安装或脚本
   video:remix <slug>         另存为新模板 --title 名称 [--video 包名 --style 样式.json]；清除个人输入
   video:generate <slug>      Agent 生成新模板 --title 名称 --prompt 修改要求 [--video 包名 --target Agent --mode derive|revise]
   template:script <slug>     导出提词稿 [--video 包名 --lang zh|en --format txt|srt|json|cards --out FILE]
@@ -204,7 +204,7 @@ Reproduction options:
   agent:config               Inspect local agent targets (no credentials)
   agent:doctor               Check the selected agent CLI; optional --check-login
   agent:plan                 Preview the task and execution plan without running
-  agent:run                  Execute a task. --reference ID --as SLUG opens a new production first
+  agent:run                  执行任务；--reference ID --as 名称 先建立有独立编号的新制作
   agent:status [run-id]       List runs or inspect one run
   agent:logs <run-id>         Read saved logs (--stream stdout|stderr|events)
   agent:cancel <run-id>       Request cancellation of an active run
@@ -214,8 +214,8 @@ Agent options:
   --target NAME              Select a configured target
   --instruction TEXT         Task to execute in this project
   --instruction-file FILE    Task text in a workspace-relative UTF-8 file
-  --production SLUG          Include this production's brief and reference notes
-  --reference ID             With --as, open this reference as a new production before the run
+  --production ID|SLUG       使用已有制作的永久编号或旧 slug，载入制作目标和参考笔记
+  --reference ID             配合 --as 名称，在运行前从此参考建立新制作
   --input FILE               Include a text input; repeatable
   --skill FILE               Include an explicit skill entrypoint; repeatable
   --timeout-ms N             Execution deadline for this run (1000–86400000 ms)
@@ -228,7 +228,7 @@ Agent options:
 Options:
   --quality 720|1080|audio
   --force
-  --as SLUG
+  --as NAME                  start、video:unpack 和 Agent 新建时为制作名称；包操作仍为包名
   --from FILE
   --top FILE                  Comparison: upper video (required)
   --bottom FILE               Comparison: lower video; omit to reuse the fixed baseline

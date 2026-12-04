@@ -96,29 +96,31 @@ remake video:pack <slug> --video <名字> --out x.video --force
 
 ### 导入本项目
 
-在「制作工作台」点击「导入模板」，选择下载的模板文件。制作标识可留空（使用模板 id），或填写新的小写字母、数字、连字符标识。同一模板可用不同标识创建多份制作，已有制作不会被覆盖。
+在「制作工作台」点击「导入模板」，选择下载的模板文件。制作名称可使用中文，留空沿用模板标题（没有标题时沿用模板 id）。每次导入都创建一份有独立 `p-<UUID>` 永久编号的新制作；同一模板、相同名称也可创建多份，模板自己的 ID、版本和包内容保持原样。
 
 命令行等效入口：
 
 ```bash
-node cli/remake.js video:unpack ./example.video --as my-template
-node cli/remake.js video:list my-template
+node cli/remake.js video:unpack ./example.video --as '我的模板短片'
+# 将下面的值替换为导入结果中的完整项目编号
+production_id='p-替换为实际UUID'
+node cli/remake.js video:list "$production_id"
 ```
 
-导入新建 `productions/my-template/`，包含 `BRIEF.md`、`TREATMENT.md`、`PROGRESS.md`、`assets/`、`drafts/` 和 `videos/<id>-vN/`；台账记录原包 SHA-256、导入时间和包名，不复制参考原片，也不自动绑定包内来源链接。导入本身不安装依赖、不运行包内脚本。模板包内容保持原样。
+导入新建 `productions/<项目编号>/`，包含保存永久身份的 `PROJECT.json`、`BRIEF.md`、`TREATMENT.md`、`PROGRESS.md`、`assets/`、`drafts/` 和 `videos/<id>-vN/`；台账记录原包 SHA-256、导入时间和包名，不复制参考原片，也不自动绑定包内来源链接。导入本身不安装依赖、不运行包内脚本。模板包内容保持原样。
 
 导入支持 `video-package@1` + `video-template@1`，顶层目录须为 `<id>-vN`，包内须有 `package.json`：HyperFrames 模板须同时带有 `package-lock.json`、锁定与工作区一致的 HyperFrames 版本并提供 `inputs`、`build`、`compose`、`render` 脚本；`film@1` 模板零 npm 依赖，不要求 `package-lock.json`（不能声明 HyperFrames 依赖），须提供 `check` 和调用 `tools/render.mjs` 或 `tools/template-render.mjs` 的 `render` 脚本。压缩文件最多 100 MiB，解压后最多 512 MiB、单项最多 128 MiB、条目最多 10000 个；损坏包、路径越界、符号链接、文件名冲突、安装产物和缓存会被拒绝。校验失败不创建项目，落地失败清理本次目录。
 
 进入导入后的包目录，运行 `npm ci`（`film@1` 模板无需 `npm ci`）、`npm run inputs -- --init`、`npm run build`，按 `SCRIPT.md` 准备素材并填写 `inputs.json`。运行 `npm run inputs` 通过后，回到工作区：
 
 ```bash
-node cli/remake.js video:render my-template
-node cli/remake.js video:import my-template
+node cli/remake.js video:render "$production_id"
+node cli/remake.js video:import "$production_id"
 ```
 
 这样成片带有工作区的渲染记录，登记后可在「成片放映」播放。`video:import` 是成片入库，不能接收 `.video` 文件。也可直接使用下方网页制作工作台完成准备、预览和合成。
 
-网页接口是 `POST /api/templates/import?slug=<可选制作标识>`，请求体为模板原始字节，需 `Content-Type: application/octet-stream` 和 `X-Remake-Action: import`。成功返回 201 与制作标识、包目录等信息，重复返回 409，上传过大返回 413；不接受跨站请求。
+网页接口保留参数名 `POST /api/templates/import?slug=<可选制作名称>`，名称需 URL 编码；它不指定实际目录。请求体为模板原始字节，需 `Content-Type: application/octet-stream` 和 `X-Remake-Action: import`。成功返回 201 与新制作编号 `slug`、标题、包目录等信息；后续操作必须使用返回的编号。同模板重复导入会生成新制作；显式名称命中已有旧 slug 等冲突返回 409，上传过大返回 413；不接受跨站请求。旧制作继续按原 slug 使用，不自动补号、搬目录或跨设备同步。
 
 ### 网页填写、预览与合成
 
@@ -178,15 +180,15 @@ npm run inputs && npm run compose
 命令行使用同一生成流程：
 
 ```bash
-node cli/remake.js video:generate my-template --video example-v1 \
+node cli/remake.js video:generate "$production_id" --video example-v1 \
   --mode derive --title "简洁发布会模板" \
   --prompt "保留内容结构和时间轴，减少装饰，增加标题留白，调整为简洁的产品发布会风格"
 # 可用 --target 指定已配置并启用的 Agent
 # derive 是默认模式：创建独立模板 v1。下文包名请替换为生成结果返回的名称。
 # 迭代同一模板：保留模板身份，取该模板下一个版本号
-node cli/remake.js video:generate my-template --video template-012345abcdef-v1 \
+node cli/remake.js video:generate "$production_id" --video template-012345abcdef-v1 \
   --mode revise --title "简洁发布会模板" --prompt "保持当前风格，让开场标题更清晰"
-node cli/remake.js video:pack my-template --video template-012345abcdef-v2
+node cli/remake.js video:pack "$production_id" --video template-012345abcdef-v2
 ```
 
 修改保存在新版本的模板源码中，导出后可独立构建，不依赖本机网页。包内的依赖锁定与模板接口仍须通过检查。提示词可以提出场景、布局或动画要求；能否完成取决于模板结构和 Agent 执行结果，不能仅凭 Agent 的文字回复认定成功。

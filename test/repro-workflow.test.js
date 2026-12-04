@@ -11,6 +11,23 @@ import { validateEvidenceReport } from '../src/repro/evaluate.js';
 
 const exec = promisify(execFile);
 
+test('historical replay creates a new permanent identity while preserving the template and old teacher', async t => {
+    const f = await fixture(t);
+    await f.candidate();
+    const first = await f.trial('同名历史回放', { run: false });
+    const second = await f.trial('同名历史回放', { run: false });
+    assert.notEqual(first.run.production, second.run.production);
+    for (const result of [first, second]) {
+        assert.match(result.run.production, /^p-[0-9a-f-]{36}$/);
+        assert.equal((await f.load(result.run.production)).id, result.run.id);
+        const identity = await read(f.workspace, `productions/${result.run.production}/PROJECT.json`);
+        assert.equal(identity.id, result.run.production);
+        assert.equal(identity.title, '同名历史回放');
+    }
+    assert.equal((await f.load(teacher)).production, teacher);
+    await assert.rejects(fs.access(path.join(f.workspace, 'productions', teacher, 'PROJECT.json')), { code: 'ENOENT' });
+});
+
 test('historical full projects remain replayable, reviewable and portable without acquiring independent-generation certification', { timeout: 60_000 }, async t => {
     try { await exec('ffmpeg', ['-version']); await exec('ffprobe', ['-version']); }
     catch { t.skip('ffmpeg and ffprobe required.'); return; }
@@ -35,8 +52,8 @@ test('historical full projects remain replayable, reviewable and portable withou
     assert.ok(!executor.filesBefore.includes('outputs/final.mp4'));
     assert.equal(executor.inputs.title, 'Student product');
     assert.equal(executor.inputs.logo, 'inputs/files/logo/logo.svg');
-    await f.execute('judge', 'student-demo');
-    await assert.rejects(f.execute('publish', template, { production: 'student-demo' }), { code: 'REPRO_NOT_READY' });
+    await f.execute('judge', f.productionId('student-demo'));
+    await assert.rejects(f.execute('publish', template, { production: f.productionId('student-demo') }), { code: 'REPRO_NOT_READY' });
     const listed = await f.execute('list');
     assert.equal(listed.templates.find(item => item.id === template).generationMode, 'project-replay');
     assert.equal(listed.templates.find(item => item.id === template).status, 'candidate');
@@ -93,11 +110,11 @@ test('model identity and identical bytes remain recorded honestly for a legacy r
     await f.candidate();
     const teacherState = await f.load(teacher);
     await f.acceptTrial();
-    const trialState = await f.load('student-demo');
+    const trialState = await f.load(f.productionId('student-demo'));
     assert.equal(trialState.technical.artifact.sha256, teacherState.technical.artifact.sha256);
     assert.equal(trialState.attempts[0].agents[0].observedModel, teacherState.attempts[0].agents[0].observedModel);
     assert.equal(trialState.generationMode, 'project-replay');
-    await assert.rejects(f.execute('publish', template, { production: 'student-demo' }), { code: 'REPRO_NOT_READY' });
+    await assert.rejects(f.execute('publish', template, { production: f.productionId('student-demo') }), { code: 'REPRO_NOT_READY' });
 });
 
 test('unobserved review cannot approve a teacher or a trial', async t => {
@@ -114,7 +131,7 @@ test('historical replay remains uncertified and source mutation prevents further
     const f = await fixture(t);
     await f.candidate();
     await f.acceptTrial('student-demo', { inputs: 'teacher-inputs.json' });
-    await assert.rejects(f.execute('publish', template, { production: 'student-demo' }), { code: 'REPRO_NOT_READY' });
+    await assert.rejects(f.execute('publish', template, { production: f.productionId('student-demo') }), { code: 'REPRO_NOT_READY' });
     await assert.rejects(f.execute('trial', template, { as: 'new-default', inputs: 'student-inputs.json' }), { code: 'REPRO_MIGRATION_REQUIRED' });
     const before = await loadTemplate(f.config, template);
     await write(before.root, 'src/index.html', '<html>mutated template</html>');

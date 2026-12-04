@@ -20,6 +20,7 @@ function renderSidebar() {
     for (const project of projects) {
         const selected = project.slug === state.selected;
         const item = button(`project-item${selected ? ' active' : ''}`, undefined, () => actions.openProject(project.slug));
+        item.title = `项目编号：${project.id || project.slug}`;
         item.setAttribute('aria-current', String(selected));
         const info = node('span');
         info.append(node('strong', '', projectTitle(project)), node('small', '', `${padded(project.videos.length)} 条视频 · ${statusLabel(project)}${activityMark(project)}`));
@@ -47,6 +48,7 @@ function renderStats() {
 
 function projectCard(project) {
     const card = button('project-card', undefined, () => actions.openProject(project.slug));
+    card.title = `项目编号：${project.id || project.slug}`;
     const cover = node('span', 'project-card-cover');
     const poster = mediaUrl(project.videos.find(video => video.poster)?.poster);
     if (poster) { const image = node('img'); image.src = poster; image.alt = ''; image.loading = 'lazy'; cover.append(image); }

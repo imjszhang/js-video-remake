@@ -40,6 +40,24 @@ async function methodFixture(t, options = {}) {
     return f;
 }
 
+test('method generation assigns permanent IDs to repeated Chinese names and resolves the run by that ID', async t => {
+    const f = await methodFixture(t);
+    const first = await f.generate('同名独立制作');
+    const second = await f.generate('同名独立制作');
+    assert.match(first.run.production, /^p-[0-9a-f-]{36}$/);
+    assert.notEqual(first.run.production, second.run.production);
+    for (const result of [first, second]) {
+        const state = await f.load(result.run.production);
+        assert.equal(state.id, result.run.id);
+        const identity = await read(f.workspace, `productions/${result.run.production}/PROJECT.json`);
+        assert.equal(identity.id, result.run.production);
+        assert.equal(identity.title, '同名独立制作');
+    }
+    const catalog = await read(f.workspace, 'catalog.json');
+    assert.equal(catalog.productions.filter(item => item.title === '同名独立制作').length, 2);
+    assert.equal(catalog.productions.find(item => item.slug === 'teacher-demo').id, undefined);
+});
+
 test('method generation starts blank outside the repository and keeps two reviews separate from independence', async t => {
     const f = await methodFixture(t);
     const prepared = await f.generate();
@@ -53,21 +71,21 @@ test('method generation starts blank outside the repository and keeps two review
     assert.ok(!JSON.stringify(reference).includes(f.workspace));
     assert.ok(!JSON.stringify(reference).includes(f.config.assetRoot));
     assert.ok(!(await files(prepared.run.workspace)).some(file => file.includes('teacher')));
-    const executed = await f.execute('run', 'method-trial');
+    const executed = await f.execute('run', f.productionId('method-trial'));
     assert.equal(executed.run.technical.passed, true);
     assert.equal(executed.run.generationAudit.processVerified, true);
     assert.equal(executed.run.generationAudit.strictIndependent, false);
     assert.ok(executed.run.generationAudit.generatedFiles.includes('src/index.html'));
     assert.equal(executed.run.qualification.level, 'process-audited');
-    const reviewed = await f.execute('judge', 'method-trial');
+    const reviewed = await f.execute('judge', f.productionId('method-trial'));
     assert.equal(reviewed.run.status, 'passed');
     assert.equal(reviewed.run.reviewSource.votes.length, 2);
     const reviewers = f.calls.filter(call => call.role === 'reviewer');
     assert.equal(reviewers.length, 2);
     assert.notEqual(reviewers[0].workspace, reviewers[1].workspace);
     assert.ok(reviewers.every(call => !call.filesBefore.some(file => file.startsWith('method/') || file.startsWith('src/'))));
-    await assert.rejects(f.execute('publish', f.method.id, { production: 'method-trial' }), { code: 'REPRO_NOT_READY' });
-    const cached = await f.execute('judge', 'method-trial');
+    await assert.rejects(f.execute('publish', f.method.id, { production: f.productionId('method-trial') }), { code: 'REPRO_NOT_READY' });
+    const cached = await f.execute('judge', f.productionId('method-trial'));
     assert.equal(cached.cached, true);
     assert.equal(f.calls.filter(call => call.role === 'reviewer').length, 2);
 });
@@ -76,11 +94,11 @@ test('executor repairs its own scene while frozen method, inputs and original ge
     const f = await methodFixture(t);
     await f.generate('method-repair', { run: true });
     f.reviewStatus = 'fail';
-    await f.execute('judge', 'method-repair');
-    const before = await f.load('method-repair');
+    await f.execute('judge', f.productionId('method-repair'));
+    const before = await f.load(f.productionId('method-repair'));
     const methodBytes = await fs.readFile(path.join(before.workspace, 'method/methods/workflow.md'));
     const values = await fs.readFile(path.join(before.workspace, 'inputs/values.json'));
-    const repaired = await f.execute('repair', 'method-repair');
+    const repaired = await f.execute('repair', f.productionId('method-repair'));
     assert.equal(repaired.run.attempts.length, 2);
     assert.equal(repaired.run.attempts[1].mode, 'repair');
     assert.equal(repaired.run.assisted, false);
@@ -91,7 +109,7 @@ test('executor repairs its own scene while frozen method, inputs and original ge
     assert.deepEqual(await fs.readFile(path.join(before.workspace, 'method/methods/workflow.md')), methodBytes);
     assert.deepEqual(await fs.readFile(path.join(before.workspace, 'inputs/values.json')), values);
     f.reviewStatus = 'pass';
-    assert.equal((await f.execute('judge', 'method-repair')).run.status, 'passed');
+    assert.equal((await f.execute('judge', f.productionId('method-repair'))).run.status, 'passed');
     assert.equal(f.calls.filter(call => call.role === 'reviewer').length, 4, 'new media needs two new votes');
 });
 
@@ -102,7 +120,7 @@ test('notes-only executor cannot qualify as generated implementation even when m
     assert.equal(result.run.technical.passed, false);
     assert.equal(result.run.generationAudit.processVerified, false);
     assert.equal(result.run.generationAudit.checks.find(check => check.id === 'generation:implementation').passed, false);
-    await assert.rejects(f.execute('judge', 'notes-only'), { code: 'REPRO_NOT_READY' });
+    await assert.rejects(f.execute('judge', f.productionId('notes-only')), { code: 'REPRO_NOT_READY' });
     assert.equal(f.calls.filter(call => call.role === 'reviewer').length, 0);
 });
 
@@ -113,22 +131,22 @@ test('executor changes to a frozen method fail provenance and cannot be repaired
     assert.equal(result.run.technical.passed, false);
     assert.equal(result.run.generationAudit.processVerified, false);
     assert.ok(result.run.generationAudit.lockedChanges.includes('method/methods/workflow.md'));
-    await assert.rejects(f.execute('judge', 'frozen-edit'), { code: 'REPRO_NOT_READY' });
+    await assert.rejects(f.execute('judge', f.productionId('frozen-edit')), { code: 'REPRO_NOT_READY' });
     delete f.executorMutation;
-    await assert.rejects(f.execute('repair', 'frozen-edit'), { code: 'REPRO_NOT_READY' });
+    await assert.rejects(f.execute('repair', f.productionId('frozen-edit')), { code: 'REPRO_NOT_READY' });
 });
 
 test('pre-execution edits are rejected and a fresh retry rebuilds the empty start', async t => {
     const f = await methodFixture(t);
     const prepared = await f.generate('pre-edited');
     await write(prepared.run.workspace, 'src/index.html', '<html>Injected finished scene before executor</html>');
-    await assert.rejects(f.execute('run', 'pre-edited'), { code: 'REPRO_NOT_READY' });
+    await assert.rejects(f.execute('run', f.productionId('pre-edited')), { code: 'REPRO_NOT_READY' });
     assert.equal(f.executions.length, 0);
     await f.generate('fresh-retry', { run: true });
-    const before = await f.load('fresh-retry');
-    await f.execute('retry', 'fresh-retry');
+    const before = await f.load(f.productionId('fresh-retry'));
+    await f.execute('retry', f.productionId('fresh-retry'));
     assert.doesNotMatch(f.executions.at(-1).sourceBefore, /Independent scene/);
-    const after = await f.load('fresh-retry');
+    const after = await f.load(f.productionId('fresh-retry'));
     assert.equal(after.attempts.length, 2);
     assert.notEqual(after.generation.baselineHash, before.generation.baselineHash);
     assert.equal(after.generationAudit.processVerified, true);
@@ -156,10 +174,10 @@ test('old templates stay unchanged and only explicit replay can create their his
 test('method continuation registers its new workspace before publishing the new run pointer', async t => {
     const f = await methodFixture(t);
     await f.generate('method-continuation', { run: true });
-    const before = await f.load('method-continuation');
-    const continued = await f.execute('continue', 'method-continuation');
+    const before = await f.load(f.productionId('method-continuation'));
+    const continued = await f.execute('continue', f.productionId('method-continuation'));
     assert.notEqual(continued.run.id, before.id);
-    const after = await f.load('method-continuation');
+    const after = await f.load(f.productionId('method-continuation'));
     assert.equal(after.id, continued.run.id);
     assert.equal(after.assisted, true);
     assert.match(await fs.readFile(path.join(after.workspace, 'src/index.html'), 'utf8'), /Independent scene 1/);
@@ -170,15 +188,15 @@ test('reserved review budget rejects a retry before moving or replacing the acti
     const f = await methodFixture(t, { maxCalls: 4 });
     await f.generate('budget-retry', { run: true });
     f.reviewStatus = 'fail';
-    await f.execute('judge', 'budget-retry');
-    const before = await f.load('budget-retry');
+    await f.execute('judge', f.productionId('budget-retry'));
+    const before = await f.load(f.productionId('budget-retry'));
     assert.equal(before.budget.calls, 3);
     const source = await fs.readFile(path.join(before.workspace, 'src/index.html'));
     const media = await fs.readFile(path.join(before.workspace, 'outputs/final.mp4'));
-    await assert.rejects(f.execute('retry', 'budget-retry'), { code: 'REPRO_BUDGET_EXHAUSTED' });
+    await assert.rejects(f.execute('retry', f.productionId('budget-retry')), { code: 'REPRO_BUDGET_EXHAUSTED' });
     assert.deepEqual(await fs.readFile(path.join(before.workspace, 'src/index.html')), source);
     assert.deepEqual(await fs.readFile(path.join(before.workspace, 'outputs/final.mp4')), media);
-    const after = await f.load('budget-retry');
+    const after = await f.load(f.productionId('budget-retry'));
     assert.equal(after.attempts.length, before.attempts.length);
     assert.equal(after.generation.baselineHash, before.generation.baselineHash);
 });

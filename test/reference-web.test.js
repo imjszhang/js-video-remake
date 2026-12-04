@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execute } from '../cli/remake.js';
 import { parseArgv } from '../src/args.js';
+import { legacyProduction } from './helpers.js';
 import { readWebLibrary } from '../src/web-library.js';
 
 async function fixture(t, { manifest = false } = {}) {
@@ -33,7 +34,7 @@ async function fixture(t, { manifest = false } = {}) {
         await fs.unlink(manifestFile);
     } else imported = await run(['reference:import', original, '--id', 'example']);
     const reference = imported.data.references[0];
-    await run(['start', reference.id, '--as', 'demo']);
+    await legacyProduction(workspace, 'demo', reference.id);
     const catalogFile = path.join(workspace, 'catalog.json');
     const catalog = JSON.parse(await fs.readFile(catalogFile, 'utf8'));
     catalog.productions[0].drafts = { version: 'v1', dir: 'productions/demo/drafts/v1' };

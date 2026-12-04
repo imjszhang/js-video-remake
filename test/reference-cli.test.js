@@ -64,17 +64,17 @@ test('CLI imports a local file, lists it and creates a linked production without
     assert.equal(source.videoPath, await fs.realpath(original));
     assert.equal(source.sha256.length, 64);
     assert.deepEqual(await fs.readdir(path.dirname(sourceFile)), ['SOURCE.json']);
-    await f.run(['start', reference.id, '--as', 'local-demo']);
+    const started = await f.run(['start', reference.id, '--as', 'local-demo']);
     result = await f.run(['reference:list']);
-    assert.deepEqual(result.data.references[0].productions, ['local-demo']);
+    assert.deepEqual(result.data.references[0].productions, [started.data.production.slug]);
     const all = await f.run(['list']);
     assert.equal(all.data.references[0].title, '本地参考');
     assert.equal(all.data.references[0].available, true);
-    assert.deepEqual(all.data.references[0].productions, ['local-demo']);
+    assert.deepEqual(all.data.references[0].productions, [started.data.production.slug]);
     await fs.unlink(original);
     result = await f.run(['reference:list']);
     assert.equal(result.data.references[0].available, false);
-    assert.deepEqual(result.data.references[0].productions, ['local-demo']);
+    assert.deepEqual(result.data.references[0].productions, [started.data.production.slug]);
 });
 
 test('CLI imports all manifest entries using the explicit asset root and keeps their identities', async t => {

@@ -50,8 +50,8 @@ test('one malformed review is retained and charged before two valid independent 
         if (options.role === 'reviewer' && ++reviewers === 1) await write(options.workspace, 'REVIEW.json', { passed: true });
         return result;
     };
-    const result = await f.execute('judge', 'method-edge');
-    const state = await f.load('method-edge');
+    const result = await f.execute('judge', f.productionId('method-edge'));
+    const state = await f.load(f.productionId('method-edge'));
     assert.equal(result.run.status, 'passed'); assert.equal(reviewers, 3);
     assert.equal(state.budget.calls, 4, 'maker plus rejected report plus two valid reviews');
     assert.equal(state.budget.tokens, 160);
@@ -61,7 +61,7 @@ test('one malformed review is retained and charged before two valid independent 
     assert.equal(state.reviewSource.votes.length, 2);
     assert.ok(state.reviewSource.votes.every(vote => vote.runId !== state.reviewFailures[0].runId));
     assert.equal(new Set(f.calls.filter(call => call.role === 'reviewer').map(call => call.workspace)).size, 3);
-    const cached = await f.execute('judge', 'method-edge'); assert.equal(cached.cached, true); assert.equal(reviewers, 3);
+    const cached = await f.execute('judge', f.productionId('method-edge')); assert.equal(cached.cached, true); assert.equal(reviewers, 3);
 });
 
 test('persistent invalid reviews stop at the bounded retry and cannot acquire acceptance', async t => {
@@ -72,39 +72,39 @@ test('persistent invalid reviews stop at the bounded retry and cannot acquire ac
         if (options.role === 'reviewer') { reviewers += 1; await write(options.workspace, 'REVIEW.json', { passed: true }); }
         return result;
     };
-    await assert.rejects(f.execute('judge', 'method-edge'), error => error.reviewReportInvalid === true);
-    const state = await f.load('method-edge');
+    await assert.rejects(f.execute('judge', f.productionId('method-edge')), error => error.reviewReportInvalid === true);
+    const state = await f.load(f.productionId('method-edge'));
     assert.equal(reviewers, 2); assert.equal(state.budget.calls, 3);
     assert.equal(state.status, 'review-incomplete'); assert.equal(state.review, undefined);
     assert.equal(state.reviewFailures.length, 2);
     assert.deepEqual(state.reviewFailures.map(item => item.retry), [0, 1]);
     assert.equal(state.reviewSource, undefined);
     assert.ok(!state.reviewSession?.votes?.length);
-    await assert.rejects(f.execute('publish', f.method.id, { production: 'method-edge' }), { code: 'REPRO_NOT_READY' });
+    await assert.rejects(f.execute('publish', f.method.id, { production: f.productionId('method-edge') }), { code: 'REPRO_NOT_READY' });
     assert.equal(reviewers, 2, 'publication never starts another reviewer');
 });
 
 test('a valid unfavorable review is not retried or discarded in favor of a later desired verdict', async t => {
     const f = await setup(t); await f.generate(); f.reviewStatus = 'fail';
-    const result = await f.execute('judge', 'method-edge');
-    const state = await f.load('method-edge');
+    const result = await f.execute('judge', f.productionId('method-edge'));
+    const state = await f.load(f.productionId('method-edge'));
     assert.equal(result.run.status, 'needs-revision'); assert.equal(state.budget.calls, 3);
     assert.equal(state.reviewSource.votes.length, 2);
     assert.ok(state.reviewSource.votes.every(vote => vote.review.checks[0].status === 'fail'));
     assert.ok(!state.reviewFailures?.length);
     f.reviewStatus = 'pass';
-    const cached = await f.execute('judge', 'method-edge'); assert.equal(cached.cached, true);
+    const cached = await f.execute('judge', f.productionId('method-edge')); assert.equal(cached.cached, true);
     assert.equal(cached.run.status, 'needs-revision');
     assert.equal(f.calls.filter(call => call.role === 'reviewer').length, 2);
 });
 
 test('failed asset verification during retry preserves the active project and prior attempt without launching a model', async t => {
     const f = await setup(t, { assets: true }); await f.generate();
-    const before = await f.load('method-edge');
+    const before = await f.load(f.productionId('method-edge'));
     const snapshot = await snapshotProject(before.workspace, { includeInputs: true, includeOutputs: true });
     await fs.appendFile(path.join(f.pack.root, 'pixel.png'), 'corrupt frozen pack');
-    await assert.rejects(f.execute('retry', 'method-edge'), { code: 'REPRO_CHANGED' });
-    const after = await f.load('method-edge');
+    await assert.rejects(f.execute('retry', f.productionId('method-edge')), { code: 'REPRO_CHANGED' });
+    const after = await f.load(f.productionId('method-edge'));
     assert.equal(after.attempts.length, before.attempts.length);
     assert.equal(after.generation.baselineHash, before.generation.baselineHash);
     assert.equal((await snapshotProject(after.workspace, { includeInputs: true, includeOutputs: true })).treeHash, snapshot.treeHash);
@@ -116,9 +116,9 @@ test('failed asset verification during retry preserves the active project and pr
 
 test('real baseline and treatment ledgers preserve equal tools/assets and are comparable only while their identities match', async t => {
     const f = await setup(t, { assets: true });
-    await f.generate('without-method', { baseline: true }); await f.execute('judge', 'without-method');
-    await f.generate('with-method'); await f.execute('judge', 'with-method');
-    const baseline = await f.load('without-method'), treatment = await f.load('with-method');
+    await f.generate('without-method', { baseline: true }); await f.execute('judge', f.productionId('without-method'));
+    await f.generate('with-method'); await f.execute('judge', f.productionId('with-method'));
+    const baseline = await f.load(f.productionId('without-method')), treatment = await f.load(f.productionId('with-method'));
     assert.equal(baseline.kind, 'baseline'); assert.equal(baseline.methodApplied, false);
     assert.equal(treatment.kind, 'trial'); assert.equal(treatment.methodApplied, true);
     assert.deepEqual(baseline.method, treatment.method);

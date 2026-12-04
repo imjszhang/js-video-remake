@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { execute } from '../cli/remake.js';
 import { parseArgv } from '../src/args.js';
 import { resolveMediaConfig } from '../src/media/config.js';
-import { downloadedVideo, run, tempWorkspace } from './helpers.js';
+import { downloadedVideo, legacyProduction, run, tempWorkspace } from './helpers.js';
 
 const noExternalCalls = {
     fetchImpl: async () => assert.fail('不得联网'),
@@ -60,7 +60,7 @@ test('codex-image 需求准备不生成，doctor 如实报告无法确认，旧�
 test('模拟 Codex 图片经统一入口登记，保留文件字节与来源', async (t) => {
     const workspace = await tempWorkspace(t, { videos: { abcdefghijk: downloadedVideo() } });
     await run(['bind', 'abcdefghijk'], workspace.env);
-    await run(['start', 'youtube-abcdefghijk', '--as', 'demo'], workspace.env);
+    await legacyProduction(workspace.directory);
     // 固定的 1x1 PNG 测试夹具，不调用生成器。
     const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWZkAAAAASUVORK5CYII=', 'base64');
     await fs.writeFile(path.join(workspace.directory, 'fixture.png'), bytes);

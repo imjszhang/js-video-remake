@@ -18,7 +18,6 @@ async function fixture(t, { frozen = false } = {}) {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'template-remix-'));
     t.after(() => fs.rm(root, { recursive: true, force: true }));
     const config = { workspace: root, catalogPath: path.join(root, 'catalog.json') };
-    const options = { slug: 'demo', name: 'demo-v1' };
     const manifest = { schema: 'video-package@1', id: 'demo', version: 1, title: '原模板', entry: 'index.html', output: 'renders/demo-v1.mp4', frame: { width: 1280, height: 720, fps: 30, frames: 300 }, template: { format: 'video-template@1', inputs: { identity: { fields: { name: { default: '你的名字' } } }, music: {}, voice: {}, presenter: {} }, pack: { exclude: ['index.html', 'SCRIPT.md', 'slots.json', 'assets/audio/'] } } };
     const files = {
         'video.json': manifest,
@@ -30,6 +29,7 @@ async function fixture(t, { frozen = false } = {}) {
     const archive = path.join(root, 'original.video');
     await fs.writeFile(archive, writeZip(Object.entries(files).map(([name, value]) => ({ name: `demo-v1/${name}`, data: typeof value === 'string' ? value : JSON.stringify(value) }))));
     const imported = await unpackVideo(config, { file: archive });
+    const options = { slug: imported.slug, name: 'demo-v1' };
     const dir = path.join(root, imported.dir);
     const write = async (relative, value) => {
         const target = path.join(dir, relative);
@@ -42,7 +42,7 @@ async function fixture(t, { frozen = false } = {}) {
     await write('index.html', 'generated private');
     await write('assets/audio/soundtrack.wav', 'private audio');
     if (frozen) {
-        const draft = path.join(root, 'productions/demo/drafts/demo-v1');
+        const draft = path.join(root, 'productions', options.slug, 'drafts/demo-v1');
         await fs.mkdir(draft, { recursive: true });
         await fs.writeFile(path.join(draft, 'MANIFEST.json'), JSON.stringify({ package: { treeHash: await treeHash(dir) }, renders: [] }));
     }
@@ -59,7 +59,7 @@ test('remix creates a reusable new design and leaves a frozen original byte-iden
     assert.equal(await treeHash(f.dir), before);
     const next = path.join(f.root, remix.dir);
     for (const relative of ['inputs.json', 'inputs', 'index.html', 'SCRIPT.md', 'assets/audio']) await missing(path.join(next, relative));
-    const editor = await getTemplateEditor(f.config, { slug: 'demo', name: remix.video });
+    const editor = await getTemplateEditor(f.config, { slug: f.options.slug, name: remix.video });
     assert.equal(editor.title, '森林风模板');
     assert.equal(editor.frozen, false);
     assert.equal(editor.inputs.identity.name, '你的名字');
@@ -74,7 +74,7 @@ test('remix creates a reusable new design and leaves a frozen original byte-iden
 test('style export and reimport preserve a portable design without personal inputs', async t => {
     const f = await fixture(t);
     const remix = await runTemplateAction(f.config, { ...f.options, action: 'remix', title: '紫罗兰模板', style: { preset: 'violet', radius: 20, showHud: false } });
-    const packed = await runTemplateAction(f.config, { slug: 'demo', name: remix.video, action: 'export' });
+    const packed = await runTemplateAction(f.config, { slug: f.options.slug, name: remix.video, action: 'export' });
     const entries = readZip(await fs.readFile(path.join(f.root, packed.output)));
     assert.ok(entries.some(entry => entry.name === `${remix.video}/template-style.json`));
     assert.ok(entries.some(entry => entry.name === `${remix.video}/src/shared.css`));
@@ -85,7 +85,7 @@ test('style export and reimport preserve a portable design without personal inpu
     assert.equal(editor.style.values.radius, 20);
     assert.equal(editor.style.values.showHud, false);
     assert.equal(editor.inputs.voice, null);
-    await runTemplateAction(f.config, { slug: 'demo', name: remix.video, action: 'export' });
+    await runTemplateAction(f.config, { slug: f.options.slug, name: remix.video, action: 'export' });
 });
 
 test('invalid style inputs and failed remix do not change source or leave partial versions', async t => {
@@ -96,7 +96,7 @@ test('invalid style inputs and failed remix do not change source or leave partia
         assert.equal(await treeHash(f.dir), before);
     }
     await assert.rejects(remixTemplate(f.config, { ...f.options, title: '坏模板', style: { accent: 'invalid' } }), { code: 'VIDEO_STYLE_INVALID' });
-    assert.deepEqual(await fs.readdir(path.join(f.root, 'productions/demo/videos')), ['demo-v1']);
+    assert.deepEqual(await fs.readdir(path.join(f.root, 'productions', f.options.slug, 'videos')), ['demo-v1']);
     assert.equal(await treeHash(f.dir), before);
     await assert.rejects(remixTemplate(f.config, { ...f.options, title: '' }), { code: 'INVALID_INPUT' });
     await saveVideoStyle(f.config, { ...f.options, style: { preset: 'midnight' } });
@@ -109,18 +109,18 @@ test('a failure during the initial fork removes the incomplete remix and copied 
     await f.write('README.md/unusual.txt', 'This path makes the fork rewrite fail.');
     const before = await treeHash(f.dir);
     await assert.rejects(remixTemplate(f.config, { ...f.options, title: '无法完成的新模板' }), { code: 'EISDIR' });
-    assert.deepEqual(await fs.readdir(path.join(f.root, 'productions/demo/videos')), ['demo-v1']);
+    assert.deepEqual(await fs.readdir(path.join(f.root, 'productions', f.options.slug, 'videos')), ['demo-v1']);
     assert.equal(await treeHash(f.dir), before);
 });
 
 test('CLI video:remix reads the style file and requires a useful title', async t => {
     const f = await fixture(t, { frozen: true });
     await fs.writeFile(path.join(f.root, 'style.json'), JSON.stringify({ preset: 'midnight' }));
-    const result = await execute(parseArgv(['video:remix', 'demo', '--video', 'demo-v1', '--title', 'CLI新模板', '--style', 'style.json', '--workspace', f.root]), {});
+    const result = await execute(parseArgv(['video:remix', f.options.slug, '--video', 'demo-v1', '--title', 'CLI新模板', '--style', 'style.json', '--workspace', f.root]), {});
     assert.equal(result.data.command, 'video:remix');
     assert.equal(result.data.title, 'CLI新模板');
-    assert.equal((await getTemplateEditor(f.config, { slug: 'demo', name: result.data.video })).style.values.preset, 'midnight');
-    await assert.rejects(execute(parseArgv(['video:remix', 'demo', '--video', 'demo-v1', '--workspace', f.root]), {}), { code: 'INVALID_INPUT' });
+    assert.equal((await getTemplateEditor(f.config, { slug: f.options.slug, name: result.data.video })).style.values.preset, 'midnight');
+    await assert.rejects(execute(parseArgv(['video:remix', f.options.slug, '--video', 'demo-v1', '--workspace', f.root]), {}), { code: 'INVALID_INPUT' });
 });
 
 async function web(t, f, deps = {}) {
@@ -128,7 +128,7 @@ async function web(t, f, deps = {}) {
     server.listen(0, '127.0.0.1'); await once(server, 'listening');
     t.after(async () => { await server.shutdownTasks(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
     const base = `http://127.0.0.1:${server.address().port}`;
-    const request = (route, { method = 'GET', data, headers = {} } = {}) => fetch(`${base}/api/projects/demo/templates/demo-v1/${route}`, { method, headers: { 'Content-Type': 'application/json', 'X-Remake-Action': 'template', ...headers }, ...(data ? { body: JSON.stringify(data) } : {}) });
+    const request = (route, { method = 'GET', data, headers = {} } = {}) => fetch(`${base}/api/projects/${f.options.slug}/templates/demo-v1/${route}`, { method, headers: { 'Content-Type': 'application/json', 'X-Remake-Action': 'template', ...headers }, ...(data ? { body: JSON.stringify(data) } : {}) });
     const wait = async initial => {
         for (let i = 0; i < 200; i++) {
             const job = await (await request(`jobs/${initial.id}`)).json();
@@ -137,7 +137,7 @@ async function web(t, f, deps = {}) {
         }
         throw new Error('Job did not finish');
     };
-    const pack = () => fetch(`${base}/api/projects/demo/templates/demo-v1`, { method: 'POST', headers: { 'X-Remake-Action': 'pack' } });
+    const pack = () => fetch(`${base}/api/projects/${f.options.slug}/templates/demo-v1`, { method: 'POST', headers: { 'X-Remake-Action': 'pack' } });
     return { request, wait, pack };
 }
 
@@ -192,7 +192,7 @@ test('derived templates start independent v1 families and revisions advance only
     const originalHash = await treeHash(f.dir);
     const first = await remixTemplate(f.config, { ...f.options, title: '冷蓝发布会' });
     const other = await remixTemplate(f.config, { ...f.options, title: '森林绿' });
-    const get = name => getTemplateEditor(f.config, { slug: 'demo', name });
+    const get = name => getTemplateEditor(f.config, { slug: f.options.slug, name });
     const blue = (await get(first.video)).lineage;
     const green = (await get(other.video)).lineage;
     assert.equal(blue.version, 1);
@@ -220,7 +220,7 @@ test('derived templates start independent v1 families and revisions advance only
 test('legacy derived v8 export uses its own v1 identity and keeps original files unchanged', async t => {
     const f = await fixture(t, { frozen: true });
     const originalHash = await treeHash(f.dir);
-    const legacy = path.join(f.root, 'productions/demo/videos/demo-v8');
+    const legacy = path.join(f.root, 'productions', f.options.slug, 'videos/demo-v8');
     await fs.cp(f.dir, legacy, { recursive: true });
     const manifest = JSON.parse(await fs.readFile(path.join(legacy, 'video.json')));
     manifest.version = 8;
@@ -228,10 +228,10 @@ test('legacy derived v8 export uses its own v1 identity and keeps original files
     manifest.source = { forkedFrom: { video: 'demo-v1', version: 1, treeHash: originalHash } };
     await fs.writeFile(path.join(legacy, 'video.json'), JSON.stringify(manifest));
     const before = await treeHash(legacy);
-    const editor = await getTemplateEditor(f.config, { slug: 'demo', name: 'demo-v8' });
+    const editor = await getTemplateEditor(f.config, { slug: f.options.slug, name: 'demo-v8' });
     assert.equal(editor.lineage.version, 1);
     assert.equal(editor.lineage.kind, 'derived');
-    const packed = await runTemplateAction(f.config, { slug: 'demo', name: 'demo-v8', action: 'export' });
+    const packed = await runTemplateAction(f.config, { slug: f.options.slug, name: 'demo-v8', action: 'export' });
     const entries = readZip(await fs.readFile(path.join(f.root, packed.output)));
     const exported = JSON.parse(entries.find(entry => entry.name.endsWith('/video.json')).data.toString());
     assert.equal(exported.id, editor.lineage.id);

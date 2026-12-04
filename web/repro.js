@@ -272,6 +272,7 @@ async function pollJob() {
             pollTimer = setTimeout(pollJob, 1800); return;
         }
         showResult(job.result || job.error); $('active-job').hidden = true; activeJob = null;
+        if (job.status === 'completed' && ['init', 'generate', 'replay'].includes(job.action) && job.result?.run?.production) selectedRun = job.result.run.production;
         if (lastFinishedJob !== job.id) { lastFinishedJob = job.id; notice(job.status === 'completed' ? job.result?.command === 'repro:method-revise' ? `已创建 ${job.result.target.id} 方法草稿，仍需内容审查和新试跑验证。草稿路径见操作结果。` : '操作完成。' : job.error?.message || '任务已取消。', job.status === 'failed'); }
         await refresh(); if (selectedRun) await showRun(selectedRun, false);
     } catch (error) { notice(error.message, true); activeJob = null; $('active-job').hidden = true; }

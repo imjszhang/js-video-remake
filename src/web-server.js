@@ -1,4 +1,4 @@
-import { readCatalog, writeCatalog } from './catalog.js';
+import { readCatalog, withCatalogTransaction } from './catalog.js';
 import { readProductionActivity } from './agent-activity.js';
 import { agentExecutionCatalog, formatAgentConsole } from './agent-console.js';
 import { combineAgent } from './template-agent-selection.js';
@@ -333,11 +333,13 @@ export function createWebServer({ root = process.cwd(), reproDeps, reproConfig, 
                 try {
                     await withCatalogWrite(async () => {
                         const config = resolveConfig({ workspace });
-                        const catalog = await readCatalog(config.catalogPath);
-                        const project = catalog.productions.find(item => item.slug === archive[1]);
+                        const project = await withCatalogTransaction(config.catalogPath, catalog => {
+                            const entry = catalog.productions.find(item => item.slug === archive[1]);
+                            if (!entry) return null;
+                            entry.archived = archive[2] === 'archive';
+                            return entry;
+                        });
                         if (!project) return json(response, 404, { error: '项目不存在。' });
-                        project.archived = archive[2] === 'archive';
-                        await writeCatalog(config.catalogPath, catalog);
                         json(response, 200, { archived: project.archived });
                     });
                 } catch (error) {

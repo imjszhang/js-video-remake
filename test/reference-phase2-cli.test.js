@@ -89,9 +89,9 @@ test('CLI download registers origin and can immediately start a production using
     assert.equal(detail.data.source.canonicalUrl, 'https://example.com/watch/demo');
     assert.equal(detail.data.source.provider.kind, 'yt-dlp');
     assert.equal(detail.data.source.title, '测试原片');
-    await f.run(['start', reference.id, '--as', 'download-demo']);
+    const started = await f.run(['start', reference.id, '--as', 'download-demo']);
     const listed = await f.run(['reference:list']);
-    assert.deepEqual(listed.data.references[0].productions, ['download-demo']);
+    assert.deepEqual(listed.data.references[0].productions, [started.data.production.slug]);
 });
 
 test('download doctor reports unavailable tool as failure and stays separate from local list', async t => {

@@ -31,12 +31,21 @@ async function fixture(t, { frozen = false, configured = true } = {}) {
     const dir = path.join(root, imported.dir);
     if (configured) await fs.writeFile(path.join(root, 'agent-runtime.json'), JSON.stringify({ schemaVersion: 1, defaultTarget: 'fixture-agent', targets: [{ name: 'fixture-agent', enabled: true, harness: { adapter: 'codex', executable: process.execPath, permission: 'workspace-write' }, backend: { auth: 'chatgpt', model: 'fixture' } }] }));
     if (frozen) {
-        const draft = path.join(root, 'productions/demo/drafts/demo-v1');
+        const draft = path.join(root, 'productions', imported.slug, 'drafts/demo-v1');
         await fs.mkdir(draft, { recursive: true });
         await fs.writeFile(path.join(draft, 'MANIFEST.json'), JSON.stringify({ package: { treeHash: await treeHash(dir) }, renders: [] }));
     }
-    return { root, dir, config };
+    return { root, dir, config, slug: imported.slug };
 }
+async function waitFor(promise, message) {
+    let timer;
+    try {
+        return await Promise.race([promise, new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error(message)), 5000);
+        })]);
+    } finally { clearTimeout(timer); }
+}
+
 function mocks() {
     const calls = [];
     return {
@@ -65,7 +74,7 @@ async function web(t, f, deps = {}) {
     server.listen(0, '127.0.0.1'); await once(server, 'listening');
     t.after(async () => { await server.shutdownTasks(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
     const base = `http://127.0.0.1:${server.address().port}`;
-    const request = (route, { method = 'GET', data, headers = {}, video = 'demo-v1' } = {}) => fetch(`${base}/api/projects/demo/templates/${video}/${route}`, { method, headers: { 'Content-Type': 'application/json', 'X-Remake-Action': 'template', ...headers }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
+    const request = (route, { method = 'GET', data, headers = {}, video = 'demo-v1' } = {}) => fetch(`${base}/api/projects/${f.slug}/templates/${video}/${route}`, { method, headers: { 'Content-Type': 'application/json', 'X-Remake-Action': 'template', ...headers }, ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
     const wait = async initial => {
         const until = Date.now() + 5000;
         while (Date.now() < until) {
@@ -85,7 +94,7 @@ test('generation API rejects cross-site and empty prompts before invoking an Age
         assert.equal((await api.request('jobs', { method: 'POST', data: { ...requestBody, prompt } })).status, 400);
     }
     assert.equal(deps.calls.length, 0);
-    assert.deepEqual(await fs.readdir(path.join(f.root, 'productions/demo/videos')), ['demo-v1']);
+    assert.deepEqual(await fs.readdir(path.join(f.root, 'productions', f.slug, 'videos')), ['demo-v1']);
 });
 
 test('frozen template generation persists prompt, result, new preview and history for refresh', async t => {
@@ -132,16 +141,16 @@ test('running Agent generation locks mutations and cancellation removes incomple
     const response = await api.request('jobs', { method: 'POST', data: requestBody });
     assert.equal(response.status, 202);
     const initial = await response.json();
-    await started;
+    await waitFor(started, 'Agent generation did not start');
     const library = await (await fetch(`${api.base}/api/projects`)).json();
     assert.deepEqual(library.projects[0].templatePackages.map(item => item.name), ['demo-v1']);
     assert.equal((await api.request('inputs', { method: 'PUT', data: { inputs: {} }, video: 'demo-v2' })).status, 409);
     assert.equal((await api.request('inputs', { method: 'PUT', data: { inputs: {} } })).status, 409);
     assert.equal((await api.request('jobs', { method: 'POST', data: requestBody })).status, 409);
-    assert.equal((await fetch(`${api.base}/api/projects/demo/templates/demo-v1`, { method: 'POST', headers: { 'X-Remake-Action': 'pack' } })).status, 409);
+    assert.equal((await fetch(`${api.base}/api/projects/${f.slug}/templates/demo-v1`, { method: 'POST', headers: { 'X-Remake-Action': 'pack' } })).status, 409);
     await api.request(`jobs/${initial.id}/cancel`, { method: 'POST', data: {} });
     assert.equal((await api.wait(initial)).status, 'cancelled');
-    assert.deepEqual(await fs.readdir(path.join(f.root, 'productions/demo/videos')), ['demo-v1']);
+    assert.deepEqual(await fs.readdir(path.join(f.root, 'productions', f.slug, 'videos')), ['demo-v1']);
     assert.equal((await api.request('inputs', { method: 'PUT', data: { inputs: {} } })).status, 200);
 });
 
@@ -158,7 +167,7 @@ test('terminal job states are published only after persistence and package unloc
             const gate = new Promise(resolve => { release = resolve; });
             const pending = new Promise(resolve => { reached = resolve; });
             const originalRename = fs.rename;
-            const jobFile = path.join(await fs.realpath(f.root), 'productions/demo/drafts/.template-jobs/demo-v1.json');
+            const jobFile = path.join(await fs.realpath(f.root), 'productions', f.slug, 'drafts/.template-jobs/demo-v1.json');
             t.mock.method(fs, 'rename', async (source, destination) => {
                 if (!intercepted && destination === jobFile) {
                     const saved = JSON.parse(await fs.readFile(source, 'utf8'));
@@ -176,7 +185,7 @@ test('terminal job states are published only after persistence and package unloc
                 assert.equal(response.status, 202);
                 const initial = await response.json();
                 if (outcome === 'cancelled') await api.request(`jobs/${initial.id}/cancel`, { method: 'POST', data: {} });
-                await pending;
+                await waitFor(pending, 'Terminal job was not persisted');
                 const visible = await (await api.request(`jobs/${initial.id}`)).json();
                 assert.equal(visible.status, 'running', 'persisting a terminal snapshot must not publish it early');
                 assert.equal((await api.request('inputs', { method: 'PUT', data: { inputs: {} } })).status, 409);
@@ -201,19 +210,19 @@ test('missing Agent configuration is visible while template inputs remain availa
 
 test('CLI video:generate forwards natural language and selected Agent to the real generation flow', async t => {
     const f = await fixture(t, { frozen: true }), deps = mocks();
-    const result = await execute(parseArgv(['video:generate', 'demo', '--video', 'demo-v1', '--title', requestBody.title, '--prompt', requestBody.prompt, '--target', requestBody.target, '--workspace', f.root]), {}, deps);
+    const result = await execute(parseArgv(['video:generate', f.slug, '--video', 'demo-v1', '--title', requestBody.title, '--prompt', requestBody.prompt, '--target', requestBody.target, '--workspace', f.root]), {}, deps);
     assert.equal(result.data.command, 'video:generate');
     assert.equal(result.data.title, requestBody.title);
     assert.match(result.data.video, /^template-[a-f0-9]{12}-v1$/);
     assert.equal(deps.calls[0].options.target, requestBody.target);
     assert.ok(deps.calls[0].options.instruction.includes(requestBody.prompt));
-    await assert.rejects(execute(parseArgv(['video:generate', 'demo', '--video', 'demo-v1', '--title', requestBody.title, '--workspace', f.root]), {}, deps), { code: 'INVALID_INPUT' });
+    await assert.rejects(execute(parseArgv(['video:generate', f.slug, '--video', 'demo-v1', '--title', requestBody.title, '--workspace', f.root]), {}, deps), { code: 'INVALID_INPUT' });
 });
 
 
 test('CLI revise preserves the generated template family while derive starts another', async t => {
     const f = await fixture(t), deps = mocks();
-    const invoke = (video, mode) => execute(parseArgv(['video:generate', 'demo', '--video', video, '--title', requestBody.title, '--prompt', requestBody.prompt, '--mode', mode, '--workspace', f.root]), {}, deps);
+    const invoke = (video, mode) => execute(parseArgv(['video:generate', f.slug, '--video', video, '--title', requestBody.title, '--prompt', requestBody.prompt, '--mode', mode, '--workspace', f.root]), {}, deps);
     const first = (await invoke('demo-v1', 'derive')).data;
     const next = (await invoke(first.video, 'revise')).data;
     const separate = (await invoke(first.video, 'derive')).data;
@@ -245,13 +254,13 @@ test('disconnecting and reopening the page keeps the Agent running and restores 
     const api = await web(t, f, deps);
     const response = await api.request('jobs', { method: 'POST', data: requestBody, headers: { Connection: 'close' } });
     const initial = await response.json();
-    await ready;
+    await waitFor(ready, 'Agent did not publish startup logs');
     const refreshed = await (await api.request('editor', { headers: { Connection: 'close' } })).json();
     assert.equal(refreshed.job.id, initial.id);
     assert.equal(refreshed.job.status, 'running');
     assert.ok(refreshed.job.logs.some(line => line.kind === 'tool' && line.text.includes('src/shared.css')));
     assert.ok(refreshed.job.logs.some(line => line.kind === 'retry'));
-    const disk = JSON.parse(await fs.readFile(path.join(f.root, 'productions/demo/drafts/.template-jobs/demo-v1.json'), 'utf8'));
+    const disk = JSON.parse(await fs.readFile(path.join(f.root, 'productions', f.slug, 'drafts/.template-jobs/demo-v1.json'), 'utf8'));
     assert.ok(disk.logs.some(line => line.kind === 'retry'));
     release();
     const finished = await api.wait(initial);
@@ -347,7 +356,7 @@ test('new subtitle manuscript is validated, forwarded and retained across job/ed
 test('CLI video:generate accepts a separate new subtitle manuscript', async t => {
     const f = await fixture(t), deps = mocks();
     const subtitleScript = '新的中文稿\nA new English script';
-    const result = await execute(parseArgv(['video:generate', 'demo', '--workspace', f.root, '--video', 'demo-v1', '--title', '新字幕模板', '--prompt', '以新稿重新安排内容', '--subtitle-script', subtitleScript, '--target', 'fixture-agent']), {}, deps);
+    const result = await execute(parseArgv(['video:generate', f.slug, '--workspace', f.root, '--video', 'demo-v1', '--title', '新字幕模板', '--prompt', '以新稿重新安排内容', '--subtitle-script', subtitleScript, '--target', 'fixture-agent']), {}, deps);
     assert.equal(result.data.subtitleScript, subtitleScript);
     assert.ok(deps.calls[0].options.instruction.includes(subtitleScript));
 });

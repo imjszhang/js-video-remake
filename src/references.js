@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { appError } from './errors.js';
 import { buildSource, emptyCatalog, isWithin, normalizeCatalog, referenceId, SOURCE_SCHEMA } from './schema.js';
-import { upsertReference, writeCatalog } from './catalog.js';
+import { upsertReference, withCatalogTransaction } from './catalog.js';
 import { sourceId } from './sources/assets.js';
 import { manifestSource } from './sources/manifest.js';
 
@@ -192,52 +192,53 @@ export async function importReferenceFiles(config, files) {
 }
 
 async function persistReferences(config, prepared) {
-    const catalog = await readReferenceCatalog(config);
-    // Validate the whole batch and all destinations before making any changes.
-    for (const item of prepared) {
-        item.id = referenceId(item.video.platform, item.video.videoId);
-        item.dir = await checkedDestination(config, item.id);
-        item.localFile = await fs.realpath(item.source.videoPath);
-        if (item.expectedPath && item.localFile !== item.expectedPath) throw appError('SOURCE_ASSET_INVALID', '扫描后的文件路径已变化，请重新扫描。');
-        item.localThumb = item.source.thumbPath ? await fs.realpath(item.source.thumbPath) : null;
-        const existing = catalog.references.find(reference => reference.id === item.id);
-        let previous = existing;
-        if (!previous) {
-            try {
-                await fs.access(path.join(item.dir, 'SOURCE.json'));
-                previous = { id: item.id, dir: path.relative(config.workspace, item.dir) };
-            } catch (error) { if (error.code !== 'ENOENT') throw error; }
-        }
-        if (previous) {
-            const source = await readReferenceSource(config, previous);
-            let previousHash = source.sha256;
-            if (!previousHash) {
+    if (!prepared.length) return { command: 'reference:import', references: [], count: 0 };
+    return withCatalogTransaction(config.catalogPath, async catalog => {
+        // Validate the whole batch and all destinations before making any changes.
+        for (const item of prepared) {
+            item.id = referenceId(item.video.platform, item.video.videoId);
+            item.dir = await checkedDestination(config, item.id);
+            item.localFile = await fs.realpath(item.source.videoPath);
+            if (item.expectedPath && item.localFile !== item.expectedPath) throw appError('SOURCE_ASSET_INVALID', '扫描后的文件路径已变化，请重新扫描。');
+            item.localThumb = item.source.thumbPath ? await fs.realpath(item.source.thumbPath) : null;
+            const existing = catalog.references.find(reference => reference.id === item.id);
+            let previous = existing;
+            if (!previous) {
                 try {
-                    await readableVideo(source.videoPath);
-                    const hash = createHash('sha256');
-                    for await (const chunk of createReadStream(source.videoPath)) hash.update(chunk);
-                    previousHash = hash.digest('hex');
-                } catch { throw appError('REFERENCE_CONFLICT', `无法核对已有参考 ${item.id} 的原片，请使用新的 ID。`); }
+                    await fs.access(path.join(item.dir, 'SOURCE.json'));
+                    previous = { id: item.id, dir: path.relative(config.workspace, item.dir) };
+                } catch (error) { if (error.code !== 'ENOENT') throw error; }
             }
-            if (previousHash !== item.source.sha256) {
-                throw appError('REFERENCE_CONFLICT', `参考 ID ${item.id} 已指向不同原片，请使用新的 ID。`);
+            if (previous) {
+                const source = await readReferenceSource(config, previous);
+                let previousHash = source.sha256;
+                if (!previousHash) {
+                    try {
+                        await readableVideo(source.videoPath);
+                        const hash = createHash('sha256');
+                        for await (const chunk of createReadStream(source.videoPath)) hash.update(chunk);
+                        previousHash = hash.digest('hex');
+                    } catch { throw appError('REFERENCE_CONFLICT', `无法核对已有参考 ${item.id} 的原片，请使用新的 ID。`); }
+                }
+                if (previousHash !== item.source.sha256) {
+                    throw appError('REFERENCE_CONFLICT', `参考 ID ${item.id} 已指向不同原片，请使用新的 ID。`);
+                }
+                item.source.boundAt = source.boundAt || item.source.boundAt;
+                item.existing = existing;
             }
-            item.source.boundAt = source.boundAt || item.source.boundAt;
-            item.existing = existing;
         }
-    }
-    const references = [];
-    for (const item of prepared) {
-        await fs.mkdir(item.dir, { recursive: true });
-        await fs.writeFile(path.join(item.dir, 'SOURCE.json'), `${JSON.stringify(item.source, null, 2)}\n`, 'utf8');
-        references.push(upsertReference(catalog, {
-            id: item.id, dir: path.relative(config.workspace, item.dir), archiveVideoId: item.video.videoId,
-            platform: item.video.platform, status: item.existing?.status || 'bound',
-            localFile: item.localFile, localThumb: item.localThumb,
-        }));
-    }
-    if (prepared.length) await writeCatalog(config.catalogPath, catalog);
-    return { command: 'reference:import', references, count: references.length };
+        const references = [];
+        for (const item of prepared) {
+            await fs.mkdir(item.dir, { recursive: true });
+            await fs.writeFile(path.join(item.dir, 'SOURCE.json'), `${JSON.stringify(item.source, null, 2)}\n`, 'utf8');
+            references.push(upsertReference(catalog, {
+                id: item.id, dir: path.relative(config.workspace, item.dir), archiveVideoId: item.video.videoId,
+                platform: item.video.platform, status: item.existing?.status || 'bound',
+                localFile: item.localFile, localThumb: item.localThumb,
+            }));
+        }
+        return { command: 'reference:import', references, count: references.length };
+    }, { create: true });
 }
 
 // Management changes only the catalog; original files and reference snapshots stay intact.
@@ -255,25 +256,25 @@ export async function updateReference(config, { referenceId, title, tags, archiv
     if (title !== undefined && (typeof title !== 'string' || !title.trim() || title.trim().length > 500 || title.includes('\0'))) {
         throw appError('INVALID_INPUT', '标题需要 1 到 500 个字符。');
     }
-    const catalog = await readReferenceCatalog(config);
-    const reference = catalog.references.find(item => item.id === referenceId);
-    if (!reference) throw appError('NOT_FOUND', '参考视频不存在，请刷新清单。');
-    if (title !== undefined) reference.title = title.trim();
-    if (tags !== undefined) reference.tags = [...new Set(tags.map(tag => tag.trim()))];
-    if (archived !== undefined) reference.archived = archived;
-    await writeCatalog(config.catalogPath, catalog);
-    return { reference };
+    return withCatalogTransaction(config.catalogPath, catalog => {
+        const reference = catalog.references.find(item => item.id === referenceId);
+        if (!reference) throw appError('NOT_FOUND', '参考视频不存在，请刷新清单。');
+        if (title !== undefined) reference.title = title.trim();
+        if (tags !== undefined) reference.tags = [...new Set(tags.map(tag => tag.trim()))];
+        if (archived !== undefined) reference.archived = archived;
+        return { reference };
+    }, { create: true });
 }
 
 export async function removeReference(config, { referenceId }) {
-    const catalog = await readReferenceCatalog(config);
-    const reference = catalog.references.find(item => item.id === referenceId);
-    if (!reference) throw appError('NOT_FOUND', '参考视频不存在，请刷新清单。');
-    const productions = catalog.productions.filter(item => item.referenceIds?.includes(referenceId)).map(item => item.slug);
-    if (productions.length) {
-        throw appError('REFERENCE_IN_USE', `此参考仍被制作使用，无法移除：${productions.join('、')}。`);
-    }
-    catalog.references = catalog.references.filter(item => item.id !== referenceId);
-    await writeCatalog(config.catalogPath, catalog);
-    return { referenceId, removed: true };
+    return withCatalogTransaction(config.catalogPath, catalog => {
+        const reference = catalog.references.find(item => item.id === referenceId);
+        if (!reference) throw appError('NOT_FOUND', '参考视频不存在，请刷新清单。');
+        const productions = catalog.productions.filter(item => item.referenceIds?.includes(referenceId)).map(item => item.slug);
+        if (productions.length) {
+            throw appError('REFERENCE_IN_USE', `此参考仍被制作使用，无法移除：${productions.join('、')}。`);
+        }
+        catalog.references = catalog.references.filter(item => item.id !== referenceId);
+        return { referenceId, removed: true };
+    }, { create: true });
 }

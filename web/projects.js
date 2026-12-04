@@ -141,6 +141,7 @@ function watchConsole(slug) {
 function renderHeader(project) {
     const hasTemplate = Boolean(project.templatePackages?.length);
     $('#project-title').textContent = projectTitle(project);
+    $('#project-id').textContent = project.id || project.slug;
     $('#project-kicker').textContent = `${project.videos.length > 1 ? 'SERIES' : 'PROJECT'} / ${project.referenceCount || 0} 条参考${project.archived ? ' / 已归档' : ''}`;
     $('#project-status').textContent = statusLabel(project);
     $('#project-status').dataset.status = project.status;
@@ -472,6 +473,20 @@ const closeMenu = () => { for (const menu of $$('.project-menu[open]')) menu.rem
 
 export function initProjects(injected) {
     actions = { ...actions, ...injected };
+    $('#copy-project-id').addEventListener('click', async () => {
+        const identifier = $('#project-id');
+        try {
+            await navigator.clipboard.writeText(identifier.textContent);
+            notify('已复制完整项目编号。');
+        } catch {
+            const range = document.createRange();
+            range.selectNodeContents(identifier);
+            const selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+            notify('已选中完整项目编号，请使用系统复制快捷键。');
+        }
+    });
     for (const tab of tabs()) {
         tab.addEventListener('click', () => setWorkspace(tab.dataset.workspace));
         tab.addEventListener('keydown', event => {

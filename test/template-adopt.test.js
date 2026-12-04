@@ -11,7 +11,7 @@ import { HELP } from '../src/args.js';
 import { resolveConfig } from '../src/config.js';
 import { runTemplateAction } from '../src/videos.js';
 import { createWebServer } from '../src/web-server.js';
-import { downloadedVideo, run, runMain, tempWorkspace } from './helpers.js';
+import { downloadedVideo, legacyProduction, run, runMain, tempWorkspace } from './helpers.js';
 import { readZip } from '../src/zip.js';
 
 const exec = promisify(execFile);
@@ -19,7 +19,7 @@ const exec = promisify(execFile);
 async function production(t) {
     const workspace = await tempWorkspace(t, { videos: { abcdefghijk: downloadedVideo() } });
     await run(['bind', 'abcdefghijk'], workspace.env);
-    await run(['start', 'youtube-abcdefghijk', '--as', 'demo'], workspace.env);
+    await legacyProduction(workspace.directory);
     await run(['video:new', 'demo', '--skip-install', '--width', '1280', '--height', '720', '--fps', '30', '--duration', '2'], workspace.env);
     return { ...workspace, prod: path.join(workspace.directory, 'productions', 'demo'), pkg: path.join(workspace.directory, 'productions', 'demo', 'videos', 'code-v1') };
 }
