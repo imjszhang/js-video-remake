@@ -155,13 +155,18 @@ Git 仓库保留程序、测试、通用文档、工具资源和示例配置。`
 
 Agent 指南统一维护在 `.agents/skills/`，其他 Agent 目录通过软链接引用：`remake-media` 负责素材生成与落地，`remake-references` 负责参考与制作关联查询，`video-template` 负责使用模板并随 `.video` 分发。
 
-开发约定见 [AGENTS.md](AGENTS.md)。依赖使用 `npm ci` 按锁文件安装；完整回归运行：
+开发约定见 [AGENTS.md](AGENTS.md)。提交前使用完整验证：
 
 ```bash
-npm test
+npm ci
+npm run test:prepare   # 首次准备，或浏览器/GSAP 缓存缺失时运行；可能下载
+npm test              # 全部回归，包含原生预览和分阶段渲染
+git diff --check
 ```
 
-测试使用模拟服务，不访问网络，不调用真实生成服务。
+完整验证需要 PATH 中的 FFmpeg/ffprobe、项目锁定的 HyperFrames 及匹配浏览器。准备命令将 GSAP 3.14.2 缓存到用户目录并校验固定 SHA-256；也可用 `REPRO_NATIVE_GSAP` 指定相同内容的本地文件。`npm test` 强制开启两项渲染测试，缺少依赖时直接失败，不静默跳过。测试只访问本地模拟服务，不访问外网，也不调用真实生成服务。
+
+日常可用 `npm run test:quick` 跳过两项原生渲染以加快反馈，但它不能替代提交前的 `npm test`。原生分阶段测试默认清理临时产物；需要排查时设置 `REPRO_NATIVE_KEEP_ARTIFACTS=1 npm test`，日志会给出报告位置。两项测试验证真实渲染与宿主流程，模拟评审不证明复刻视觉质量。
 
 ### Web 项目归档
 

@@ -10,7 +10,9 @@
 
 ```bash
 npm ci                    # 安装锁定依赖，不用 npm install 改锁文件
-npm test                  # 完整回归，不访问网络
+npm run test:prepare      # 首次准备固定 GSAP 与匹配浏览器缓存（可能下载）
+npm test                  # 完整回归，强制包含两项原生渲染；不访问外网
+npm run test:quick        # 快速回归，跳过两项渲染；不能替代提交前完整验证
 node --test test/<name>.test.js
 node cli/remake.js --help
 node cli/remake.js doctor
@@ -34,7 +36,7 @@ node cli/remake.js media:doctor
 - 日常修改将面向用户的变化记入 CHANGELOG 的“未发布”；仅提交日常修改不自动升版或创建 Release。发版时将这些内容整理到对应版本，记录日期、功能变化、已知限制及必要的迁移说明。
 - 发版必须同步 `package.json`、`package-lock.json` 顶层与根包版本、README 版本徽章/说明/发布链接，以及 `docs/versioning.md` 的当前版本说明。可用 `npm version <版本> --no-git-tag-version` 同步包版本，再更新文档。
 - 当前处于 `0.x` 测试阶段：补丁版本用于问题修复与小改进，次版本用于较大功能或兼容性调整；所有 `0.x` Release 默认标记为 Pre-release。项目版本、模板版本和 HyperFrames 版本分别管理。
-- **先验证，再提交 GitHub**：完成发布修改后必须运行完整 `npm test` 和 `git diff --check`；失败时先修复并重新验证，不提交或推送失败的发布，不创建发布标签或 Release。记录通过、失败和跳过数量，不把模拟测试当作真实服务验证。
+- **先验证，再提交 GitHub**：完成发布修改后必须运行完整 `npm test`（包含原生预览与分阶段渲染）和 `git diff --check`；首次先运行 `npm run test:prepare`，缺少渲染依赖时不得改用 `test:quick` 代替；失败时先修复并重新验证，不提交或推送失败的发布，不创建发布标签或 Release。记录通过、失败和跳过数量，不把模拟测试当作真实服务验证。
 - 验证通过后提交并推送发布内容，在该发布提交上创建带说明的 `v<版本>` 标签，推送标签并创建同名 GitHub Release。发布说明包含主要变化、限制和测试结果；已发布标签不可移动或覆盖。
 - 发布仅包含仓库源码与通用文档，不上传本地制作、原片、配置或密钥；保留 `private: true`，不发布到 npm。
 

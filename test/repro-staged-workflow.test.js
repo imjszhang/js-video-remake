@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { GSAP_SHA256 } from '../scripts/test-environment.js';
 import { fixture, hash, read, write } from './fixtures/repro-fixture.js';
 import { createStagedWorkflow } from '../src/repro/config.js';
 import { scaffoldMethodRecipe, freezeMethodRecipe } from '../src/repro/method-store.js';
@@ -413,18 +414,15 @@ test('native staged wiring renders true host evidence and final media with expli
     skip: process.env.REPRO_NATIVE_STAGED_TEST !== '1', timeout: 600000,
 }, async t => {
     // This is a host integration test, not an independent model/quality trial.
-    // Keep its new temporary directory so the printed report is inspectable.
-    const f = await stagedFixture(t, { realMedia: true, retainArtifacts: true });
+    // Retain artifacts only for explicit debugging; complete validation normally cleans up.
+    const retainArtifacts = process.env.REPRO_NATIVE_KEEP_ARTIFACTS === '1';
+    const f = await stagedFixture(t, { realMedia: true, retainArtifacts });
     const browser = await resolveInstalledBrowser({ ownerWorkspace: process.cwd() });
     assert.ok(browser, 'An installed pinned browser is required; this test never installs one.');
     f.config.env.HYPERFRAMES_BROWSER_PATH = browser.executable;
-    let gsap;
-    if (process.env.REPRO_NATIVE_GSAP) gsap = await fs.readFile(process.env.REPRO_NATIVE_GSAP);
-    else {
-        const response = await fetch('https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js', { signal: AbortSignal.timeout(20000) });
-        assert.equal(response.ok, true); gsap = Buffer.from(await response.arrayBuffer());
-    }
-    assert.match(gsap.toString('utf8'), /GSAP 3\.14\.2/);
+    assert.ok(process.env.REPRO_NATIVE_GSAP, '请先运行 npm run test:prepare，再用 npm test 执行；定向原生测试需设置 REPRO_NATIVE_GSAP 本地文件路径。');
+    const gsap = await fs.readFile(process.env.REPRO_NATIVE_GSAP);
+    assert.equal(hash(gsap), GSAP_SHA256, 'GSAP 测试素材必须匹配固定 SHA-256。');
     const maker = f.deps.runProjectAgent;
     f.deps.runProjectAgent = async (config, payload) => {
         const result = await maker(config, payload);
@@ -456,7 +454,7 @@ test('native staged wiring renders true host evidence and final media with expli
     assert.equal(f.calls.filter(call => call.role === 'reviewer').length, 2);
     const state = await f.load('native-staged-fixture');
     const report = { schema: 'video-remake.native-staged-validation@1', validation: 'host-wiring-only',
-        qualityStatus: 'not-evaluated', observers: 'deterministic fixture executor/self-checks; final reviewers explicitly unobserved; no paid models',
+        artifactsRetained: retainArtifacts, qualityStatus: 'not-evaluated', observers: 'deterministic fixture executor/self-checks; final reviewers explicitly unobserved; no paid models',
         runId: state.id, directory: f.directory, workspace: state.workspace, hyperframesVersion: '0.8.191', browser,
         gsapVersion: '3.14.2', gsapSha256: hash(gsap), finalStatus: state.status, technicalPassed: state.technical.passed,
         finalArtifact: state.technical.artifact, finalEvidenceRoot: state.technical.evidenceRoot, reviewVotes: state.reviewSource.votes.length,

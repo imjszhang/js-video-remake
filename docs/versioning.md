@@ -19,7 +19,7 @@
 
 1. 将 `CHANGELOG.md` 的“未发布”内容整理为新版本，填写发布日期、变化、限制与迁移事项。
 2. 更新 `package.json` 的版本、`package-lock.json` 顶层与根包版本，以及 README 的版本标记和发布链接、本页的当前版本说明。可用 `npm version <版本> --no-git-tag-version` 同步包版本，再更新文档。
-3. 执行 `npm test` 和 `git diff --check`。记录通过、失败和跳过数量；失败时先修复并重新验证，全部检查通过后才能提交、推送和发布。
+3. 首次先运行 `npm run test:prepare` 准备本地渲染依赖，再执行 `npm test`（包含原生预览与分阶段渲染）和 `git diff --check`。`npm run test:quick` 不能替代完整验证；缺依赖时先补齐，不能跳过两项渲染后发布。记录通过、失败和跳过数量；失败时先修复并重新验证，全部检查通过后才能提交、推送和发布。
 4. 提交并推送发布内容，在该提交上建立带说明的 `v<版本>` 标签并推送。
 5. 创建同名 GitHub Release，测试版本勾选 Pre-release，说明本次功能、已知限制与验证结果。
 

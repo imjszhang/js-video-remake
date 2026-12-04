@@ -23,7 +23,7 @@ npm ci
 npm run agent:harness:check
 ```
 
-升级流程：修改根 `package.json` 中对应包的**精确版本**（不用 `^`、`~` 或 `latest`），执行 `npm install --package-lock-only --ignore-scripts` 更新锁文件，再执行 `npm ci`、`npm run agent:harness:check`、`npm test` 和 `git diff --check`。同步本表与 CHANGELOG，提交依赖声明和锁文件；不要在独立工具目录升级。回退时恢复之前的依赖声明和锁文件，再运行 `npm ci`。`js-agent-runtime` 仍通过仓内 vendor 包独立锁定，升级需替换打包文件并更新锁文件。
+升级流程：修改根 `package.json` 中对应包的**精确版本**（不用 `^`、`~` 或 `latest`），执行 `npm install --package-lock-only --ignore-scripts` 更新锁文件，再执行 `npm ci`、`npm run test:prepare`、`npm run agent:harness:check`、`npm test` 和 `git diff --check`。同步本表与 CHANGELOG，提交依赖声明和锁文件；不要在独立工具目录升级。回退时恢复之前的依赖声明和锁文件，再运行 `npm ci`。`js-agent-runtime` 仍通过仓内 vendor 包独立锁定，升级需替换打包文件并更新锁文件。
 
 版本检查只调用 `--version`，不发送模型请求。升级 Claude 后，还需核对其模型别名解析；CLI 版本锁定不等于服务端模型锁定，`configured` 仍沿用 Claude 设置。需要真实调用验证时应单独执行受控任务。
 
@@ -200,7 +200,7 @@ npm run agent:test
 npm test
 ```
 
-自动化 Agent 测试使用模拟 CLI 验证真实 runtime 的调用、状态、脱敏、超时和取消流程，不调用真实模型。
+自动化 Agent 测试使用模拟 CLI 验证真实 runtime 的调用、状态、脱敏、超时和取消流程，不调用真实模型。完整 `npm test` 还包含两项原生渲染；首次先运行 `npm run test:prepare` 准备本地依赖，不能用 `test:quick` 代替完整验证。
 
 ## 依赖覆盖
 

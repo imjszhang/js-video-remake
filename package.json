@@ -15,7 +15,9 @@
   "scripts": {
     "start": "node cli/web.js",
     "remake": "node cli/remake.js",
-    "test": "node --test test/*.test.js",
+    "test": "node scripts/run-tests.js",
+    "test:quick": "node scripts/run-tests.js --quick",
+    "test:prepare": "node scripts/run-tests.js --prepare",
     "agent:config": "node cli/remake.js agent:config",
     "agent:doctor": "node cli/remake.js agent:doctor",
     "agent:plan": "node cli/remake.js agent:plan",

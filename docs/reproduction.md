@@ -216,4 +216,4 @@ node cli/remake.js repro:method-revise explainer-method@1 \
 
 `repro:benchmark` 汇总全部尝试及已知成本，分别展示质量成功、过程审计与严格独立生成资格。单条视频通过只说明该任务与执行组合成功；迁移能力需要未参与方法提炼的参考用例验证。
 
-`npm run repro:test` 覆盖方法/素材边界、空工程生成、不可变输入、执行预算与恢复、独立性检查、双评审、历史兼容和 Web API；`npm test` 运行完整回归。模拟模型测试验证流程，真实试跑的成片与双评审验证制作效果，两者分别报告。
+`npm run repro:test` 覆盖方法/素材边界、空工程生成、不可变输入、执行预算与恢复、独立性检查、双评审、历史兼容和 Web API；`npm test` 强制启用原生预览和分阶段渲染，运行完整回归；首次先运行 `npm run test:prepare` 下载并校验本地 GSAP 和匹配浏览器，另需 PATH 中的 FFmpeg/ffprobe。`npm run test:quick` 与默认 `repro:test` 跳过这两项重测试，不能替代提交前完整验证。完整测试本身不下载素材；定向运行原生测试需提供 `REPRO_NATIVE_GSAP`，缓存缺失或校验失败即报错。默认清理分阶段测试的临时产物，设置 `REPRO_NATIVE_KEEP_ARTIFACTS=1` 可保留报告与视频。模拟模型测试验证流程，真实试跑的成片与双评审验证制作效果，两者分别报告。
