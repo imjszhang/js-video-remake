@@ -4,6 +4,7 @@
 
 ## 未发布
 
+- 将本地 Agent 运行库更新为 `0.3.1-local.2`：修复 Claude/DSH MCP 桥握手仍报告旧实现版本的问题，双向版本标识与运行库一致，协议版本继续独立协商。
 - 修复 `video:unpack` 与网页「导入模板」校验：导入零依赖的 `film@1` `.video` 模板时不再强制要求 `package-lock.json`，同时仍校验其不包含 HyperFrames 依赖并具备合法的 `render` 脚本。
 - 将 Agent 运行库更新到基于 npm `0.3.1` 的本地包，保留 Claude 系统启动入口的兼容修复。
 - 项目托管的 Claude Code 升级到 `2.1.335`。

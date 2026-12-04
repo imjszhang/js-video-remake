@@ -35,7 +35,7 @@
     "@fontsource-variable/noto-sans-sc": "5.3.1",
     "@openai/codex": "0.169.0",
     "hyperframes": "0.8.191",
-    "js-agent-runtime": "file:vendor/js-agent-runtime-0.3.1-local.1.tgz"
+    "js-agent-runtime": "file:vendor/js-agent-runtime-0.3.1-local.2.tgz"
   },
   "overrides": {
     "@modelcontextprotocol/client@2.2.0": "2.3.0",

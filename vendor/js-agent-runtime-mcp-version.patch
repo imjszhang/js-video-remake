@@ -1,0 +1,26 @@
+--- a/dist/mcp-stdio.js
++++ b/dist/mcp-stdio.js
+@@ -1,6 +1,7 @@
+ /** Native MCP stdio transport with an explicit HTTP upstream and tool policy. */
+ import { pathToFileURL } from "node:url";
+ import { createRedactor } from "./redaction.js";
++import { RUNTIME_VERSION } from "./plan.js";
+ const MAX_BYTES = 16 * 1024 * 1024;
+ const TIMEOUT = 390_000;
+ export function validateBridgeConfig(value) {
+@@ -150,13 +151,13 @@
+                 if (this.initialized)
+                     throw new Error("MCP already initialized");
+                 const reply = await this.post({ jsonrpc: "2.0", id, method: "initialize", params: {
+-                        protocolVersion: message.params?.protocolVersion, capabilities: {}, clientInfo: { name: "js-agent-runtime", version: "0.2.3-mcp.1" },
++                        protocolVersion: message.params?.protocolVersion, capabilities: {}, clientInfo: { name: "js-agent-runtime", version: RUNTIME_VERSION },
+                     } }, controller.signal);
+                 if (!reply?.result?.protocolVersion)
+                     throw new Error("MCP initialization failed");
+                 this.protocol = reply.result.protocolVersion;
+                 this.initialized = true;
+-                result = { protocolVersion: this.protocol, capabilities: { tools: {} }, serverInfo: { name: "js-agent-runtime-mcp", version: "0.2.3-mcp.1" } };
++                result = { protocolVersion: this.protocol, capabilities: { tools: {} }, serverInfo: { name: "js-agent-runtime-mcp", version: RUNTIME_VERSION } };
+             }
+             else if (message.method === "ping")
+                 result = {};
