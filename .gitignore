@@ -9,6 +9,9 @@ agent-runtime.json
 
 # Project-local MCP connections and device credentials.
 /.secrets/
+/.gateway/
+/.device-registration.json
+/.device-registration.json.*
 /.codex/config.toml
 /.mcp.json
 /.cursor/mcp.json

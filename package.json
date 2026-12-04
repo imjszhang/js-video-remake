@@ -14,6 +14,7 @@
   },
   "scripts": {
     "start": "node cli/web.js",
+    "gateway": "node cli/gateway.js",
     "remake": "node cli/remake.js",
     "test": "node scripts/run-tests.js",
     "test:quick": "node scripts/run-tests.js --quick",

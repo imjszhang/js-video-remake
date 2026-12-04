@@ -96,6 +96,41 @@ export function printHuman(result, write = (line) => process.stdout.write(`${lin
         return;
     }
     const data = result.data;
+    if (data?.command?.startsWith('gateway:') || data?.command?.startsWith('device:')) {
+        if (data.command === 'gateway:init') {
+            write(`网关已初始化: ${data.gatewayId}`);
+            write(`管理令牌（仅本次显示，请妥善保存）: ${data.adminToken}`);
+            write(`私有登记目录: ${data.dataDir}`);
+        } else if (data.command === 'gateway:serve') {
+            write(`设备网关: ${data.url}`);
+        } else if (data.command === 'gateway:pair') {
+            write(`一次性配对码: ${data.code}`);
+            write(`失效时间: ${data.expiresAt}`);
+        } else if (data.command === 'gateway:devices') {
+            if (!data.devices.length) write('尚无设备登记。');
+            for (const item of data.devices) write(`${item.deviceId}  ${item.name}  ${item.online ? '在线' : '离线'}  ${item.workbenchUrl}`);
+        } else if (data.command === 'gateway:projects') {
+            if (!data.projects.length) write('尚无共享的项目索引。');
+            for (const item of data.projects) {
+                write(`${item.id || item.key}  ${item.title}`);
+                for (const location of item.locations) write(`  ${location.deviceName}  ${location.online ? '在线' : '离线'}  ${location.url}`);
+            }
+        } else if (data.command === 'gateway:revoke') {
+            write(`已撤销设备登记: ${data.deviceId}；设备本机文件不受影响。`);
+        } else {
+            write(`设备登记: ${data.registered ? '已登记' : '未登记'}`);
+            if (data.deviceId) write(`设备编号: ${data.deviceId}`);
+            if (data.registered) {
+                write(`网关: ${data.gatewayUrl}`);
+                write(`项目索引: ${data.shareProjects ? '已开启（仅摘要）' : '已关闭'}`);
+                if (data.lastHeartbeatAt) write(`最近成功心跳: ${data.lastHeartbeatAt}`);
+                if (data.lastErrorCode) write(`最近连接状态: ${data.lastErrorCode}；本机制作仍可使用。`);
+                if (data.command === 'device:join') write('工作台运行时自动发送心跳；也可运行 device:heartbeat 立即报告。');
+            }
+            if (data.command === 'device:leave' && data.remoteRevoked === false) write('本机连接已清除；网关上的既有登记如仍存在，需由网关管理员撤销。');
+        }
+        return;
+    }
     if (!result.ok && data?.command === 'doctor') {
         write(`错误 [${result.error.code}]: ${result.error.message}`);
     }

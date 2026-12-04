@@ -34,8 +34,14 @@ export async function execute(parsed, env = process.env, deps = {}) {
     const config = resolveConfig({
         ...parsed.config,
         quality: quality || parsed.config.quality,
+        includeGateway: parsed.command.startsWith('gateway:'),
     }, env);
     config.env = env;
+
+    if (parsed.command.startsWith('gateway:') || parsed.command.startsWith('device:')) {
+        const { executeGateway } = await import('../src/gateway/commands.js');
+        return ok({ ...await executeGateway(config, parsed, deps), command: parsed.command });
+    }
 
     if (parsed.command.startsWith('repro:') || parsed.command.startsWith('harness:')) {
         const legacy = parsed.command.startsWith('harness:');

@@ -2,6 +2,8 @@ import { appError } from './errors.js';
 
 const COMMANDS = new Set([
     'doctor', 'ingest', 'bind', 'start', 'list', 'get',
+    'gateway:init', 'gateway:serve', 'gateway:pair', 'gateway:devices', 'gateway:projects', 'gateway:revoke',
+    'device:join', 'device:status', 'device:heartbeat', 'device:share', 'device:leave',
     'reference:list', 'reference:import', 'reference:scan', 'reference:download', 'reference:look', 'reference:listen', 'download:doctor',
     'soundtrack:design', 'soundtrack:render',
     'paths', 'deliver', 'compare',
@@ -23,7 +25,7 @@ const COMMANDS = new Set([
     'harness:init', 'harness:teacher', 'harness:extract', 'harness:trial',
     'harness:retry', 'harness:check', 'harness:review', 'harness:judge', 'harness:publish', 'harness:status',
 ]);
-const BOOLEANS = new Set(['force', 'json', 'checkLogin', 'dryRun', 'baseline', 'evidence', 'run', 'step', 'stop', 'status', 'skipInstall', 'recursive', 'import']);
+const BOOLEANS = new Set(['force', 'json', 'checkLogin', 'dryRun', 'baseline', 'evidence', 'run', 'step', 'stop', 'status', 'skipInstall', 'recursive', 'import', 'shareProjects', 'enabled']);
 const REPEATABLE = new Set(['input', 'skill', 'image', 'require', 'select', 'at']);
 const CONFIG_KEYS = {
     config: 'configPath',
@@ -39,6 +41,11 @@ const CONFIG_KEYS = {
     downloadTimeoutMs: 'downloadTimeoutMs',
     pollIntervalMs: 'pollIntervalMs',
     waitTimeoutMs: 'waitTimeoutMs',
+    gatewayHost: 'gatewayHost',
+    gatewayPort: 'gatewayPort',
+    gatewayDataDir: 'gatewayDataDir',
+    gatewayOfflineAfterMs: 'gatewayOfflineAfterMs',
+    gatewayPublicUrl: 'gatewayPublicUrl',
 };
 
 function camel(flag) {
@@ -92,6 +99,26 @@ export function parseArgv(argv) {
 export const HELP = `Usage: remake <command> [arguments]
 
 Commands:
+  gateway:init               初始化独立网关，仅本次显示管理令牌
+  gateway:serve              启动独立网关（也可 npm run gateway）
+  gateway:pair               在网关主机生成一次性配对码
+  gateway:devices            在网关主机查看已登记设备与在线状态
+  gateway:projects           在网关主机查看自愿共享的项目索引
+  gateway:revoke <device-id>  撤销设备登记，不删除设备文件
+  device:join                登记到网关 --gateway URL --code CODE --name 名称 --url 工作台URL [--share-projects]
+  device:status              查看本机登记设置（不联网、不显示令牌）
+  device:heartbeat           立即报告本机在线状态及已授权的项目摘要
+  device:share               设置项目索引共享 --enabled true|false
+  device:leave               退出网关；--force 仅在无法连接时清除本机登记
+
+Gateway options:
+  --gateway-host HOST        网关监听地址，默认 127.0.0.1
+  --gateway-port PORT        网关端口，默认 8787
+  --gateway-data-dir DIR     网关私有登记目录，默认 .gateway
+  --gateway-public-url URL   经反向代理访问网关时的公开入口（支持路径前缀）
+  --gateway-offline-after-ms N  心跳离线阈值，默认 90000 毫秒
+
+Commands (continued):
   repro:config               Show role-to-target mappings and budgets
   repro:doctor               Probe configured Harnesses (no model request)
   repro:list                 List method recipes, runs and historical replay templates

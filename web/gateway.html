@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>设备网关 · video-remake</title>
+    <link rel="stylesheet" href="./gateway.css">
+    <script type="module" src="./gateway.js"></script>
+</head>
+<body>
+    <header class="topbar">
+        <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">v.</span> video-remake <span class="brand-label">设备网关</span></a>
+        <div id="session-actions" class="actions" hidden>
+            <button id="refresh-button" type="button">刷新</button>
+            <button id="logout-button" type="button">退出登录</button>
+        </div>
+    </header>
+    <main>
+        <div class="page-heading">
+            <p class="eyebrow">设备与项目</p>
+            <h1>在一个入口找到你的制作。</h1>
+            <p class="intro">登记设备，查看项目所在的位置，再打开对应工作台。</p>
+        </div>
+        <p id="page-status" class="page-status" role="status" aria-live="polite" aria-atomic="true">正在检查登录状态…</p>
+        <section id="login-panel" class="login-panel" aria-labelledby="login-heading">
+            <h2 id="login-heading">登录设备网关</h2>
+            <p>使用 <code>gateway:init</code> 首次初始化时显示的管理员令牌。</p>
+            <form id="login-form">
+                <label for="admin-token">管理员令牌</label>
+                <input id="admin-token" name="token" type="password" autocomplete="off" spellcheck="false" required>
+                <button id="login-button" class="primary" type="submit">登录</button>
+            </form>
+            <button id="logout-retry-button" type="button" hidden>重试退出登录</button>
+            <p class="muted small">令牌仅用于当前登录请求，不会保存到浏览器本地存储。</p>
+        </section>
+        <div id="dashboard" hidden>
+            <div class="overview">
+                <div class="stats" aria-label="网关概况">
+                    <p><strong id="device-count">0</strong><span>已登记设备</span></p>
+                    <p><strong id="online-count">0</strong><span>在线设备</span></p>
+                    <p><strong id="project-count">0</strong><span>已分享项目</span></p>
+                </div>
+                <p class="gateway-meta">网关 ID <code id="gateway-id"></code></p>
+            </div>
+            <section class="pairing-panel" aria-labelledby="pairing-heading">
+                <div>
+                    <h2 id="pairing-heading">连接另一台设备</h2>
+                    <p>生成一次性配对码，在设备上运行 <code>device:join</code> 完成登记。</p>
+                </div>
+                <button id="pairing-button" class="primary" type="button">生成配对码</button>
+                <div id="pairing-result" class="pairing-result" hidden>
+                    <label for="pairing-code">一次性配对码</label>
+                    <div class="copy-row">
+                        <input id="pairing-code" type="text" readonly autocomplete="off" spellcheck="false">
+                        <button id="copy-pairing-button" type="button">复制</button>
+                    </div>
+                    <p id="pairing-expiry" class="small"></p>
+                    <p class="muted small">配对码可登记一台设备，请仅交给你要连接的设备。刷新页面或退出登录会清除这里的显示。</p>
+                </div>
+            </section>
+            <section class="list-section" aria-labelledby="devices-heading">
+                <div class="section-heading"><h2 id="devices-heading">设备</h2><p>每 30 秒刷新状态</p></div>
+                <div id="devices-list" class="devices-grid"></div>
+            </section>
+            <section class="list-section" aria-labelledby="projects-heading">
+                <div class="section-heading"><h2 id="projects-heading">项目索引</h2><p>由设备主动开启分享</p></div>
+                <p class="section-note">相同永久 ID 的项目列出全部位置；旧项目按设备分别显示。这里只展示索引，不同步项目文件。</p>
+                <div id="projects-list" class="projects-list"></div>
+            </section>
+            <p class="connection-note">打开工作台或项目时，浏览器会直接访问设备地址。网关不提供网络隧道；离线设备会保留记录，地址可能暂时无法访问。</p>
+        </div>
+    </main>
+    <footer>video-remake <span aria-hidden="true">/</span> 独立设备网关</footer>
+</body>
+</html>

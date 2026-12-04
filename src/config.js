@@ -4,6 +4,7 @@ import path from 'node:path';
 import { appError } from './errors.js';
 import { resolveMediaConfig } from './media/config.js';
 import { parseSocksUrl } from './media/socks.js';
+import { normalizeGatewayConfig } from './gateway/config.js';
 
 const QUALITIES = new Set(['720', '1080', 'audio']);
 
@@ -117,6 +118,8 @@ export function resolveConfig(overrides = {}, env = process.env, cwd = process.c
     }
 
     const media = resolveMediaConfig(file.media ?? {}, env, workspace);
+    const gateway = overrides.includeGateway === true
+        ? normalizeGatewayConfig(file.gateway ?? {}, { workspace, overrides, env }) : undefined;
     const proxyValue = overrides.proxy ?? env.VIDEO_REMAKE_PROXY ?? file.proxy;
     let proxy;
     if (proxyValue !== undefined && proxyValue !== '') {
@@ -134,6 +137,7 @@ export function resolveConfig(overrides = {}, env = process.env, cwd = process.c
         assetRoot,
         quality,
         media,
+        ...(gateway ? { gateway } : {}),
         download,
         ...(proxy ? { proxy } : {}),
     };
