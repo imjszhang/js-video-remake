@@ -3,6 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { appError } from '../errors.js';
+import { httpFetch } from '../http.js';
 import { normalizeGatewayUrl } from './config.js';
 import { MAX_BODY_BYTES, MAX_PROJECTS } from './protocol.js';
 
@@ -126,7 +127,7 @@ async function responseJson(response) {
     return value;
 }
 
-async function gatewayRequest(gatewayUrl, route, body, token, deps = {}) {
+async function gatewayRequest(config, gatewayUrl, route, body, token, deps = {}) {
     if (deps.signal?.aborted) throw cancelled();
     const payload = JSON.stringify(body);
     if (Buffer.byteLength(payload) > MAX_BODY_BYTES) throw appError('GATEWAY_REQUEST_TOO_LARGE', '项目摘要超过网关单次请求上限，未发送不完整的项目索引。');
@@ -146,7 +147,7 @@ async function gatewayRequest(gatewayUrl, route, body, token, deps = {}) {
         const operation = (async () => {
             let response;
             try {
-                response = await (deps.fetchImpl || fetch)(`${gatewayUrl}/api/gateway/${route}`, {
+                response = await httpFetch(config.proxy, deps.fetchImpl)(`${gatewayUrl}/api/gateway/${route}`, {
                     method: 'POST', redirect: 'error', signal: controller.signal,
                     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
                     body: payload,
@@ -178,7 +179,7 @@ export async function joinGateway(config, { gatewayUrl, code, name, workbenchUrl
         if (previous?.deviceToken) throw appError('DEVICE_ALREADY_REGISTERED', '本机已经登记，请先离开原网关再重新配对。');
         const identity = { schema: SCHEMA, deviceId: previous?.deviceId || `d-${randomUUID()}`, createdAt: previous?.createdAt || new Date().toISOString() };
         await writeRegistration(config, identity);
-        const result = await gatewayRequest(target, 'register', { code, deviceId: identity.deviceId, name: label, workbenchUrl: workbench, version: VERSION }, null, deps);
+        const result = await gatewayRequest(config, target, 'register', { code, deviceId: identity.deviceId, name: label, workbenchUrl: workbench, version: VERSION }, null, deps);
         if (typeof result.gatewayId !== 'string' || !GATEWAY_ID.test(result.gatewayId)
             || typeof result.deviceToken !== 'string' || !TOKEN.test(result.deviceToken)) throw appError('GATEWAY_RESPONSE_INVALID', '网关登记响应无效，未保存连接凭据。');
         const state = { ...identity, gatewayId: result.gatewayId, gatewayUrl: target, deviceToken: result.deviceToken,
@@ -221,7 +222,7 @@ export async function heartbeatGateway(config, deps = {}) {
         if (!state?.deviceToken) return publicStatus(state);
         const projects = state.shareProjects ? await projectSummaries(config) : [];
         try {
-            const result = await gatewayRequest(state.gatewayUrl, 'heartbeat', {
+            const result = await gatewayRequest(config, state.gatewayUrl, 'heartbeat', {
                 deviceId: state.deviceId, name: state.name, workbenchUrl: state.workbenchUrl, version: VERSION,
                 shareProjects: state.shareProjects, projects,
             }, state.deviceToken, deps);
@@ -263,7 +264,7 @@ export async function leaveGateway(config, { force = false } = {}, deps = {}) {
     return withRegistrationLock(config, async state => {
         let remoteRevoked = false;
         if (state?.deviceToken && !force) {
-            const result = await gatewayRequest(state.gatewayUrl, 'unregister', { deviceId: state.deviceId }, state.deviceToken, deps);
+            const result = await gatewayRequest(config, state.gatewayUrl, 'unregister', { deviceId: state.deviceId }, state.deviceToken, deps);
             if (result.ok !== true || result.deviceId !== state.deviceId) throw appError('GATEWAY_RESPONSE_INVALID', '网关撤销响应无效，本机连接仍保留。');
             remoteRevoked = true;
         }

@@ -1,3 +1,6 @@
+import http from 'node:http';
+import net from 'node:net';
+import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -226,4 +229,90 @@ test('automatic heartbeats never overlap and stop promptly even when a fetch imp
     await delay(12);
     assert.equal(calls, 1);
     await assert.rejects(heartbeatGateway(f.config, { requestTimeoutMs: 10, fetchImpl: async () => new Promise(() => {}) }), { code: 'GATEWAY_TIMEOUT' });
+});
+
+
+test('device lifecycle and automatic heartbeat use the configured SOCKS proxy without sharing projects', async t => {
+    const f = await fixture(t);
+    const requests = [];
+    const destinations = [];
+    const sockets = new Set();
+    const site = http.createServer(async (request, reply) => {
+        const chunks = [];
+        for await (const chunk of request) chunks.push(chunk);
+        const body = JSON.parse(Buffer.concat(chunks));
+        requests.push({ url: request.url, body, authorization: request.headers.authorization });
+        const result = request.url.endsWith('/register') ? { gatewayId, deviceToken: token }
+            : request.url.endsWith('/unregister') ? { ok: true, deviceId: body.deviceId }
+                : { ok: true, gatewayId, lastSeen };
+        reply.setHeader('Content-Type', 'application/json');
+        reply.end(JSON.stringify(result));
+    });
+    const proxy = net.createServer(socket => {
+        sockets.add(socket);
+        socket.on('close', () => sockets.delete(socket));
+        let pending = Buffer.alloc(0);
+        let stage = 0;
+        const receive = chunk => {
+            pending = Buffer.concat([pending, chunk]);
+            if (stage === 0) {
+                if (pending.length < 2 || pending.length < 2 + pending[1]) return;
+                pending = pending.subarray(2 + pending[1]);
+                socket.write(Buffer.from([5, 0]));
+                stage = 1;
+            }
+            if (stage === 1) {
+                if (pending.length < 5) return;
+                assert.equal(pending[3], 3);
+                const size = 7 + pending[4];
+                if (pending.length < size) return;
+                destinations.push(pending.subarray(5, 5 + pending[4]).toString());
+                pending = pending.subarray(size);
+                socket.off('data', receive);
+                socket.write(Buffer.from([5, 0, 0, 1, 127, 0, 0, 1, 0, 0]));
+                site.emit('connection', socket);
+                if (pending.length) socket.unshift(pending);
+            }
+        };
+        socket.on('data', receive);
+    });
+    proxy.listen(0, '127.0.0.1');
+    await once(proxy, 'listening');
+    t.after(async () => {
+        for (const socket of sockets) socket.destroy();
+        await new Promise(resolve => proxy.close(resolve));
+        site.close();
+    });
+    const config = { ...f.config, proxy: `socks5://127.0.0.1:${proxy.address().port}` };
+    const options = { ...joinOptions, gatewayUrl: 'http://gateway.invalid/reverse' };
+    await joinGateway(config, options);
+    await heartbeatGateway(config);
+    await setRegistrationOptions(config, { shareProjects: false });
+    const automatic = startRegistrationHeartbeat(config, { intervalMs: 10 });
+    try {
+        await automatic.ready;
+        for (let i = 0; i < 100 && requests.length < 5; i++) await delay(10);
+        assert.ok(requests.length >= 5, 'automatic heartbeat repeats through the proxy');
+    } finally { await automatic.stop(); }
+    await leaveGateway(config);
+    assert.ok(destinations.every(host => host === 'gateway.invalid'));
+    assert.equal(requests[0].url, '/reverse/api/gateway/register');
+    assert.equal(requests[0].authorization, undefined);
+    assert.equal(requests.at(-1).url, '/reverse/api/gateway/unregister');
+    for (const request of requests.slice(1, -1)) {
+        assert.equal(request.url, '/reverse/api/gateway/heartbeat');
+        assert.equal(request.authorization, `Bearer ${token}`);
+        assert.equal(request.body.shareProjects, false);
+        assert.deepEqual(request.body.projects, []);
+    }
+});
+
+test('device requests retain injected fetch with a configured unreachable proxy', async t => {
+    const f = await fixture(t);
+    const config = { ...f.config, proxy: 'socks5://127.0.0.1:1' };
+    const deps = { fetchImpl: f.fetchImpl };
+    await joinGateway(config, joinOptions, deps);
+    await setRegistrationOptions(config, { shareProjects: false }, deps);
+    await leaveGateway(config, {}, deps);
+    assert.equal(f.calls.length, 3);
 });
