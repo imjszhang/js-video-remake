@@ -1,16 +1,18 @@
 # Agent 执行
 
-本项目通过 `js-agent-runtime` 调用本机 Agent CLI，记录任务输入、执行结果和日志。当前锁定本仓 `vendor/` 中基于 npm `0.3.1` 打包的 `0.3.1-local.1`，保留 Claude 系统启动入口兼容补丁和显式 MCP 接入接口；`npm ci` 从锁文件和仓内包复现安装。Node.js 要求为 22.15.0 或更新版本；DeepSeek Harness `@deepseek-ai/dsh@0.2.1-rc.2` 已作为项目依赖锁定，`npm ci` 会安装到本项目 `node_modules/.bin/dsh`。Claude Code `2.1.321`、Codex CLI `0.169.0` 也作为项目依赖精确锁定，统一由 `npm ci` 安装。
+本项目通过 `js-agent-runtime` 调用本机 Agent CLI，记录任务输入、执行结果和日志。当前锁定本仓 `vendor/` 中基于 npm `0.3.1` 打包的 `0.3.1-local.1`，保留 Claude 系统启动入口兼容补丁和显式 MCP 接入接口；`npm ci` 从锁文件和仓内包复现安装。Node.js 要求为 22.15.0 或更新版本；DeepSeek Harness `@deepseek-ai/dsh@0.2.1-rc.2` 保留为项目锁定依赖，用于隔离复刻；普通运行也可显式选择全局 DSH。Claude Code `2.1.335`、Codex CLI `0.169.0` 也作为项目依赖精确锁定，统一由 `npm ci` 安装。
 
 ## 执行器版本与升级
 
-默认目标使用 `harness.executable: "managed"`：按 adapter 选择本项目 `node_modules/.bin` 内的程序，不依赖 PATH、桌面应用或仓库外副本。载入配置时核对安装包版本与根 `package.json` 的精确版本；缺失或不符立即报错，要求运行 `npm ci`。此规则同样适用于模板和 repro 的目标解析，托管安装位置属于工作台，不属于外部复刻工程。
+示例中的 Codex、Claude Code 和 DeepSeek Harness 目标均使用 `harness.executable: "managed"`：按 adapter 选择本项目 `node_modules/.bin` 内的程序，不依赖 PATH、桌面应用或仓库外副本。载入配置时核对安装包版本与根 `package.json` 的精确版本；缺失或不符立即报错，要求运行 `npm ci`。此规则同样适用于模板和 repro 的目标解析，托管安装位置属于工作台，不属于外部复刻工程。
 
 | adapter | 安装包 | 锁定版本 |
 | --- | --- | --- |
-| `claude-code` | `@anthropic-ai/claude-code` | `2.1.321` |
+| `claude-code` | `@anthropic-ai/claude-code` | `2.1.335` |
 | `codex` | `@openai/codex` | `0.169.0` |
 | `deepseek-harness` | `@deepseek-ai/dsh` | `0.2.1-rc.2` |
+
+macOS 方法复刻使用 `restricted-filesystem` 隔离模式时，DSH 目标应设为 `"executable": "managed"`，使用经过隔离与图像工具验证的项目版本。普通 Agent 运行可以另建一个目标，显式指定全局 DSH 的绝对路径；隔离模式拒绝外部版本，不会自动切换执行器或降级隔离。旧配置中的 DSH `managed` 仍受支持，禁用的 DSH 目标不会阻断其他目标的选择。
 
 也支持系统安装：将 `executable` 设为 `claude`、`codex`、`dsh`（通过 PATH 查找）或绝对路径。这是显式选择外部管理，项目不锁定、不升级该程序。已有外部路径不会自动迁移；改为 `managed` 才使用托管版本。认证、模型、权限和启用状态保持独立配置。系统入口可以是动态选择已安装版本的包装脚本，不应将它展开后固化到带版本号的路径。`claude-config` 的版本检查保留启动时的 HOME，使这类入口能找到安装位置，同时仍通过临时 `CLAUDE_CONFIG_DIR` 隔离版本检查的 Claude 配置；其他认证模式不变。
 
@@ -45,16 +47,16 @@ npm run agent:doctor
 npm run agent:run -- --instruction '只读检查本项目并报告结果'
 ```
 
-无需额外 `--env-file` 或其他项目路径。npm 会将本项目 `node_modules/.bin` 放到 PATH；本机配置也可以直接将 `harness.executable` 设为本项目 `node_modules/.bin/dsh` 的绝对路径。本项目包装层和 runtime 不加载普通 `.env`，但 DeepSeek Harness 自身可能读取工作目录中的 `.env`。
+无需额外 `--env-file` 或其他项目路径。npm 会将本项目 `node_modules/.bin` 放到 PATH，因此通过 `npm run` 启动时，裸命令 `dsh` 通常会选中项目版本。需要全局版本时，在普通终端运行 `command -v dsh` 获取其绝对路径，并将该路径写入普通运行目标的 `harness.executable`；隔离复刻目标保留 `managed`。本项目包装层和 runtime 不加载普通 `.env`，但 DeepSeek Harness 自身可能读取工作目录中的 `.env`。
 
 | 示例目标 | 本机 CLI / 认证方式 | 模型与上下文 |
 | --- | --- | --- |
 | `codex-native` | 项目托管 `codex`，使用 CLI 已有的 ChatGPT 登录 | `gpt-6.1-sol` |
 | `claude-local` | 项目托管 `claude`，使用 CLI 的用户配置及认证 | `configured`，由本机设置选择模型；`contextMode: project` |
-| `deepseek-flash` | 本项目的 `dsh`，从环境变量或 `.env.agent.local` 取 `DEEPSEEK_API_KEY` | `deepseek-flash`；Messages 根地址 `https://api.deepseek.com/anthropic`；`contextMode: project` |
+| `deepseek-flash` | 项目托管 `dsh`，从环境变量或 `.env.agent.local` 取 `DEEPSEEK_API_KEY` | `deepseek-flash`；Messages 根地址 `https://api.deepseek.com/anthropic`；`contextMode: project` |
 | `codex-api` | 项目托管 `codex`，从 `OPENAI_API_KEY` 取密钥 | `gpt-6.1-sol`；Responses 地址 `https://api.openai.com/v1` |
 
-先在对应 CLI 完成本机登录，或设置相应 API key 环境变量 / `.env.agent.local`。`harness.executable` 默认为 `managed`，也可以改为系统命令名或绝对路径。四个示例的权限均为 `workspace-write`；现有本机配置保留用户选择的权限。
+先在对应 CLI 完成本机登录，或设置相应 API key 环境变量 / `.env.agent.local`。示例中的 `harness.executable` 为 `managed`，也可以改为系统命令名或绝对路径。四个示例的权限均为 `workspace-write`；现有本机配置保留用户选择的权限。
 
 ```bash
 npm run agent:config

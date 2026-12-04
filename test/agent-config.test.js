@@ -167,8 +167,28 @@ test('loads the checked-in example with every target disabled without looking up
     assert.equal(settings.defaultTarget, 'deepseek-flash');
     assert.ok(settings.targets.every(entry => path.isAbsolute(entry.harness.executable)));
     assert.ok(settings.targets.every(entry => entry.harness.executable.includes(`${path.sep}node_modules${path.sep}.bin${path.sep}`)));
+    assert.equal(selectAgentTarget(settings, 'codex-native').target.harness.adapter, 'codex');
+    assert.equal(selectAgentTarget(settings, 'claude-local').target.harness.adapter, 'claude-code');
     assert.ok(settings.targets.every((entry) => entry.enabled === false));
     assert.deepEqual(settings.targets.map((entry) => entry.name), ['codex-native', 'claude-local', 'deepseek-flash', 'codex-api']);
+});
+
+test('普通 DSH 目标保留显式命令或全局路径，兼容禁用的托管 DSH', async (t) => {
+    const f = await fixture(t);
+    const example = JSON.parse(await fs.readFile(new URL('../agent-runtime.example.json', import.meta.url), 'utf8'));
+    const managed = example.targets.find(entry => entry.harness.adapter === 'deepseek-harness');
+    for (const executable of ['dsh', path.join(f.directory, 'global/bin/dsh')]) {
+        const external = { ...managed, name: 'external-dsh', enabled: true, harness: { ...managed.harness, executable } };
+        await f.write({ schemaVersion: 1, targets: [managed, target({ enabled: true }), external] });
+        const settings = await loadAgentConfig(f.config);
+        assert.equal(selectAgentTarget(settings, 'codex-api', { requireEnabled: true }).target.harness.adapter, 'codex');
+        assert.equal(selectAgentTarget(settings, 'external-dsh', { requireEnabled: true }).target.harness.executable, executable);
+        const local = selectAgentTarget(settings, managed.name);
+        assert.equal(local.enabled, false);
+        assert.ok(path.isAbsolute(local.target.harness.executable));
+        assert.ok(local.target.harness.executable.endsWith(`${path.sep}node_modules${path.sep}.bin${path.sep}dsh`));
+        await assert.rejects(fs.stat(f.env.VIDEO_REMAKE_AGENT_HOME), { code: 'ENOENT' });
+    }
 });
 
 test('storage defaults to XDG or home state with a workspace-specific stable hash', async (t) => {

@@ -67,6 +67,29 @@ test('unsupported native platforms fail closed rather than inventing an enforced
     assert.equal((await prepareExecutionEnvironment({ target })).record.readIsolation, 'unverified');
 });
 
+test('隔离复刻拒绝全局或缺失 DSH 并提示 managed，普通模式保留原入口', { skip: process.platform !== 'darwin' }, async t => {
+    const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'remake-dsh-selection-')));
+    t.after(() => fs.rm(directory, { recursive: true, force: true }));
+    const workspace = path.join(directory, 'project');
+    const ownerWorkspace = path.join(directory, 'owner');
+    const stateDir = path.join(directory, 'state');
+    const environmentRoot = path.join(directory, 'environment');
+    await fs.mkdir(workspace);
+    await fs.mkdir(path.join(ownerWorkspace, 'node_modules'), { recursive: true });
+    const external = path.join(directory, 'global-dsh');
+    await fs.writeFile(external, '#!/bin/sh\nexit 99\n', { mode: 0o700 });
+    for (const executable of ['dsh', external, path.join(directory, 'missing-dsh')]) {
+        const target = { harness: { adapter: 'deepseek-harness', executable }, backend: { model: 'deepseek-flash' } };
+        const ordinary = await prepareExecutionEnvironment({ target, mode: 'context-only' });
+        assert.equal(ordinary.target, target);
+        assert.equal(ordinary.record.readIsolation, 'unverified');
+        await assert.rejects(prepareExecutionEnvironment({ target, workspace, ownerWorkspace, stateDir, environmentRoot, mode: 'restricted-filesystem' }, {
+            execFile: async () => assert.fail('不应启动隔离探测或 DSH'),
+        }), error => error.code === 'AGENT_NOT_READY' && /managed/.test(error.message) && /npm ci/.test(error.message));
+        await assert.rejects(fs.stat(environmentRoot), { code: 'ENOENT' });
+    }
+});
+
 test('native filesystem probe denies external reads, symlink escapes and writes while DSH metadata still runs', { skip: process.platform !== 'darwin' }, async t => {
     const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'remake-environment-test-')));
     t.after(() => fs.rm(directory, { recursive: true, force: true }));

@@ -225,9 +225,13 @@ export async function prepareExecutionEnvironment({ target, workspace, ownerWork
     stateDir = await canonical(stateDir);
     environmentRoot = await canonical(environmentRoot);
     if (inside(workspace, environmentRoot) || inside(workspace, stateDir)) throw invalid('Host execution state must be outside the editable project.');
-    const executable = await fs.realpath(target.harness.executable);
+    const requireManaged = () => invalid('隔离复刻要求项目锁定的 DSH；请将该目标的 harness.executable 设为 "managed" 并运行 npm ci。普通运行可另设使用全局 DSH 的目标。');
+    if (!path.isAbsolute(target.harness.executable)) throw requireManaged();
+    let executable;
+    try { executable = await fs.realpath(target.harness.executable); }
+    catch (error) { if (error.code === 'ENOENT') throw requireManaged(); throw error; }
     const dependencies = await fs.realpath(path.join(ownerWorkspace, 'node_modules'));
-    if (!inside(dependencies, executable)) throw invalid('The restricted DSH executable must belong to the pinned dependency tree.');
+    if (!inside(dependencies, executable)) throw requireManaged();
     const metadata = JSON.parse(await fs.readFile(path.join(dependencies, '@deepseek-ai/dsh/package.json'), 'utf8'));
     if (target.backend.model === 'deepseek-flash' && metadata.version !== '0.2.1-rc.2') throw invalid('Image configuration requires a reviewed DSH capability version; revalidate before changing the pinned CLI.');
     const requestedReadRoots = await Promise.all(readRoots.map(canonical));
