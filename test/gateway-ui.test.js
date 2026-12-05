@@ -77,6 +77,7 @@ function fixture(options = {}) {
         document,
         fetchImpl,
         apiBase: new URL('https://gateway.example.com/prefix/api/gateway/'),
+        gatewaySessionUrl: options.gatewaySessionUrl,
         clipboard: options.clipboard ?? { writeText: async value => copied.push(value) },
         confirmImpl: message => { confirmations.push(message); return backend.confirm; },
         now: () => timestamp,
@@ -303,4 +304,26 @@ test('gateway markup supports CSP, accessible status and responsive layouts with
     const css = await fs.readFile(new URL('../web/gateway.css', import.meta.url), 'utf8');
     assert.match(css, /@media \(max-width: 680px\)/);
     assert.match(css, /:focus-visible/);
+});
+
+
+test('proxy cards follow the browser entry, retain LAN links and do not silently fall back', async () => {
+    const id = 'd-00000000-0000-4000-8000-000000000001';
+    const f = fixture({ loggedIn: true, devices: [device({ deviceId: id }), device({ deviceId: 'unmapped' })],
+        gatewaySessionUrl: new URL('https://gateway.example.com/prefix/api/v1/gateway-session') });
+    f.backend.override = (call, json) => call.url.endsWith('/api/v1/device-workbenches')
+        ? json({ data: { devices: { [id]: `./workbenches/${id}/` } } }) : null;
+    await f.app.start();
+    const cards = f.ui['devices-list'].children;
+    const links = descendants(cards[0], 'a');
+    assert.equal(links[0].href, `https://gateway.example.com/prefix/workbenches/${id}/`);
+    assert.equal(links[1].href, device().workbenchUrl);
+    assert.match(cards[1].textContent, /未配置代理入口/);
+    assert.equal(descendants(cards[1], 'a').length, 1);
+    assert.equal(descendants(cards[1], 'a')[0].textContent, '局域网直连 ↗');
+    f.backend.override = (call, json) => call.url.endsWith('/api/v1/device-workbenches')
+        ? json({ data: { devices: { [id]: '//evil.example/' } } }) : null;
+    await f.app.refresh();
+    assert.match(f.ui['devices-list'].children[0].textContent, /未配置代理入口/);
+    f.app.destroy();
 });

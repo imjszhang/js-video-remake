@@ -34,6 +34,7 @@ export function createGatewayApp({
     let expiryTimer;
     let pendingRefresh;
     let pairing;
+    let workbenchRoutes = {};
 
     const element = (tag, className, text) => {
         const node = doc.createElement(tag);
@@ -107,14 +108,21 @@ export function createGatewayApp({
         return anchor;
     };
     const presence = online => element('span', `presence${online ? ' online' : ''}`, online ? '在线' : '离线');
+    const deviceEntry = device => {
+        if (!gatewaySessionUrl) return safeLinkHref(device.workbenchUrl);
+        const route = workbenchRoutes[device.deviceId];
+        if (typeof route !== 'string' || !/^\.\/workbenches\/d-[a-f0-9-]+\/$/.test(route)) return null;
+        return safeLinkHref(new URL(route, new URL('../../', apiBase)).href);
+    };
     const renderDevice = device => {
+        const entry = deviceEntry(device);
         const card = element('article', 'device-card');
         const heading = element('div', 'card-heading');
         heading.append(element('h3', '', device.name || device.deviceId), presence(device.online));
         const details = element('dl', 'device-details');
         for (const [label, value] of [
             ['版本', device.version || '尚未上报'],
-            ['地址', device.workbenchUrl || '尚未设置'],
+            ['地址', entry || (gatewaySessionUrl ? '未配置代理入口' : '尚未设置')],
             ['最近上报', formatTimestamp(device.lastSeen)],
             ['项目索引', device.shareProjects ? `已开启 · ${device.projectCount ?? 0} 个项目` : '未开启'],
         ]) details.append(element('dt', '', label), element('dd', '', value));
@@ -122,7 +130,9 @@ export function createGatewayApp({
         const revokeButton = element('button', 'danger', '撤销登记');
         revokeButton.type = 'button';
         revokeButton.addEventListener('click', () => revokeDevice(device, revokeButton));
-        actions.append(link('打开工作台 ↗', device.workbenchUrl), revokeButton);
+        if (entry) actions.append(link('打开工作台 ↗', entry));
+        if (gatewaySessionUrl) actions.append(link('局域网直连 ↗', device.workbenchUrl));
+        actions.append(revokeButton);
         card.append(heading, details, actions);
         if (!device.online) card.append(element('p', 'offline-note', '设备离线，保留上次登记信息。地址可能暂时无法访问。'));
         return card;
@@ -148,6 +158,19 @@ export function createGatewayApp({
         card.append(list);
         return card;
     };
+    const loadWorkbenchRoutes = async () => {
+        if (!gatewaySessionUrl) return {};
+        const response = await fetchImpl(new URL('./device-workbenches', gatewaySessionUrl), {
+            credentials: 'same-origin', mode: 'same-origin', cache: 'no-store',
+        });
+        if (response.status === 404) return {}; // 兼容尚未升级的统一网关。
+        if (!response.ok) {
+            const error = new Error('无法读取设备代理入口');
+            error.status = response.status;
+            throw error;
+        }
+        return (await response.json()).data?.devices || {};
+    };
     const refresh = ({ restoring = false } = {}) => {
         const currentEpoch = epoch;
         if (pendingRefresh?.epoch === currentEpoch) return pendingRefresh.promise;
@@ -155,8 +178,9 @@ export function createGatewayApp({
         ui['refresh-button'].disabled = true;
         const promise = (async () => {
             try {
-                const [deviceData, projectData] = await Promise.all([request('devices'), request('projects')]);
+                const [deviceData, projectData, routes] = await Promise.all([request('devices'), request('projects'), loadWorkbenchRoutes()]);
                 if (currentEpoch !== epoch) return;
+                workbenchRoutes = routes;
                 authenticated = true;
                 ui['login-panel'].hidden = true;
                 ui.dashboard.hidden = false;
