@@ -1,12 +1,49 @@
-# 独立设备网关
+# 设备网关
 
-设备网关为多台 video-remake 工作台提供一个统一入口：查看已登记设备是否在线、打开工作台，并可选查看设备分享的项目索引。网关独立运行，不依赖某一台制作工作台的网页服务。
+设备网关为多台 video-remake 工作台提供一个统一入口：查看已登记设备是否在线、打开工作台，并可选查看设备分享的项目索引。推荐由 local-llm-deploy 的 `8888` 进程直接承载，入口为 `/remake-gateway/`；也保留独立网关部署方式。设备登记服务不依赖某一台制作工作台的网页服务。
 
 这一阶段不自动同步项目、素材或成片，独立部署不建立远程网络隧道。接入 local-llm-deploy 后，可由统一网关显式代理已登记设备的工作台；独立部署和“局域网直连”仍要求浏览器能连接设备登记地址。
 
 在网关入口地址后加 `/status` 可免登录查看设备名称、在线状态和最近心跳（UTC），页面每 30 秒刷新。能访问该入口的人都能读取这三项信息。配对和撤销仍需管理员权限。
 
-## 初始化与启动
+## 推荐：统一网关原生部署
+
+local-llm-deploy 将 video-remake 设备网关作为原生 `device-gateway` 应用运行，与 `8888` 服务处于同一个进程。
+video-remake 使用 `/remake-gateway/`，js-video 使用 `/js-video/`，各自的私有登记元数据位于 `data/device-gateways/<protocol>/`。
+无需另开 `8787` 或 `8790` 设备网关进程。原 `/remake/` 项目制作工作台仍通过独立的 `8786` 服务提供。
+
+在 local-llm-deploy 仓库运行以下命令预览，再去掉 `--dry-run` 执行：
+
+```bash
+python3 scripts/install-device-gateways.py \
+  --js-video-repo /path/js-video \
+  --remake-repo /path/remake \
+  --dry-run
+```
+
+只安装 video-remake 时可省略 `--js-video-repo`。`--gateway URL` 可指定统一网关的 HTTP(S) 根地址。
+已有独立网关时，先停止旧 `8787`（以及已运行的 js-video `8790`）服务及自动重启，再正式执行安装。
+安装器显式导入原登记并保留设备身份、凭据校验值、配对和心跳，不修改制作工程；旧登记文件继续保留。
+脚本不重启服务。首次安装或更新统一网关 Python 代码后，依次停止和启动 `serve-ui` 载入新代码：
+
+```bash
+./manage.sh stop serve-ui
+./manage.sh start serve-ui
+```
+
+这不会重启模型或制作工作台。代码已载入后，仅更新原生应用登记会热刷新，无需重启；`restart` 子命令目前不支持 `serve-ui`。
+
+打开统一网关的 `/remake-gateway/`，使用其管理会话生成配对码、查看设备和撤销登记。
+原生管理 API 位于该前缀下的 `/api/gateway/`，设备端 `device:*` 命令沿用现有协议，`--gateway` 应指向原生入口。
+**`gateway:init`、`gateway:pair`、`gateway:devices`、`gateway:projects`、`gateway:revoke` 仍只读写旧独立网关的本地 store，不会管理原生入口。**
+不要在原生部署中运行这些命令来生成配对码或修改登记；使用原生 UI/API。
+
+迁移前后的公开入口相同时，设备可沿用已有登记；设备仍直连旧端口时，需要更新网关地址并保留原身份与凭据。
+安装器不会替远端设备改写登记。迁移后确认每台设备的新心跳已到达原生入口。
+回退前必须先保存原生运行期间的新心跳、配对消耗、登记及撤销等状态，再核对恢复的旧登记库；直接恢复迁移前 registry 会导致数据回退。
+完整的配置备份、恢复步骤见 local-llm-deploy 的 `docs/video-remake.md`。
+
+## 兼容：独立网关初始化与启动
 
 在要运行网关的机器上，在仓库根目录执行：
 
@@ -35,12 +72,12 @@ npm run gateway
 
 ## 登记一台设备
 
-1. 在网关页面点击“生成配对码”，复制码并留意截止时间。也可在网关机器运行 `node cli/remake.js gateway:pair`。
+1. 在网关页面点击“生成配对码”，复制码并留意截止时间。仅使用旧独立网关时，也可在网关机器运行 `node cli/remake.js gateway:pair`；原生入口使用 UI/API。
 2. 在要登记的设备上，先启动工作台，再用配对码登记。`--url` 填写其他设备的浏览器实际能够访问的工作台地址：
 
 ```bash
 node cli/remake.js device:join \
-  --gateway https://gateway.example.com/video-remake \
+  --gateway https://gateway.example.com/remake-gateway \
   --code 配对码 \
   --name "剪辑工作站" \
   --url https://editor.example.com
@@ -72,7 +109,7 @@ node cli/remake.js device:share --enabled false
 
 修改分享开关会自动发送一次心跳，无需再手动执行 `device:heartbeat`。如果关闭时网关不可达，本机仍会保存关闭设置，但网关端可能暂时保留上次分享的摘要；连接恢复后的心跳会清除这些摘要，也可由管理员撤销该设备立即清除网关记录。
 
-网关机器也可以只读查询登记和项目索引：
+原生部署在管理页面或 API 查询登记和项目索引。旧独立网关机器也可以只读查询其本地登记：
 
 ```bash
 node cli/remake.js gateway:devices
@@ -89,7 +126,7 @@ node cli/remake.js gateway:projects
 node cli/remake.js device:leave
 ```
 
-网关不可达、仍需清除本机登记时可加 `--force`；网关端遗留记录需要管理员另行撤销。管理员可在网关页面选择具体设备，确认名称、地址和设备 ID 后撤销，也可在网关机器执行：
+网关不可达、仍需清除本机登记时可加 `--force`；网关端遗留记录需要管理员另行撤销。管理员可在网关页面选择具体设备，确认名称、地址和设备 ID 后撤销。仅旧独立网关也可在其机器执行：
 
 ```bash
 node cli/remake.js gateway:revoke 设备ID
@@ -99,9 +136,9 @@ node cli/remake.js gateway:revoke 设备ID
 
 ## HTTPS 与反向代理子路径
 
-跨机器部署时，通过 HTTPS 反向代理公开网关，并将 `gateway.publicUrl` 设为浏览器使用的完整入口。示例地址 `https://gateway.example.com/video-remake` 对应页面目录 `/video-remake/`；页面资源、API 和会话 Cookie 都按该前缀工作。代理可保留前缀转发，也可剥除前缀，但公开地址配置需要一致。
+原生部署沿用 local-llm-deploy 的公开地址与挂载前缀。使用旧独立部署时，通过 HTTPS 反向代理公开网关，并将 `gateway.publicUrl` 设为浏览器使用的完整入口。示例地址 `https://gateway.example.com/video-remake` 对应页面目录 `/video-remake/`；页面资源、API 和会话 Cookie 都按该前缀工作。代理可保留前缀转发，也可剥除前缀，但公开地址配置需要一致。
 
-网关默认仅监听本机，适合让同机反向代理转发。需要直接监听其他网卡时再设置 `gateway.host`。设备登记的工作台地址另行配置，不会因为网关可访问而自动变得可访问。
+旧独立网关默认仅监听本机，适合让同机反向代理转发。需要直接监听其他网卡时再设置 `gateway.host`。设备登记的工作台地址另行配置，不会因为网关可访问而自动变得可访问。
 
 网关数据目录、设备登记文件、本机配置和配对凭据均为私有数据，不纳入源码提交，不随项目目录复制。凭据文件使用仅属主可读写的 `0600` 权限，网关数据目录使用 `0700`；这属于文件权限保护，不是磁盘加密。管理员令牌和配对码无需放到 URL 中。
 
@@ -111,9 +148,12 @@ node cli/remake.js gateway:revoke 设备ID
 
 ## 本地凭据与统一网关认证
 
-直接从本机回环地址访问时，服务端使用数据目录中已有的 `admin-token` 文件验证管理员身份，文件缺失时显示令牌登录。文件应以 `0600` 权限保存在本机。
+原生 `device-gateway` 直接使用 local-llm-deploy 的 `console` 管理会话，不需要 `bearer-file` 下游认证或旧网关管理员令牌。
+统一网关已有的本机及可信局域网同源自动会话规则同样适用。状态页可匿名访问，设备登记和心跳继续使用配对及设备凭据。
 
-接入 local-llm-deploy 时使用 `console` 会话与 `bearer-file` 下游认证模式。统一网关验证应用管理会话后，从配置的绝对 `token_file` 路径读取设备网关令牌，通过服务端请求头提供给下游。浏览器只使用统一网关会话。统一网关已有的本机及可信局域网同源自动会话规则同样适用。状态页可匿名访问，设备登记和心跳继续使用配对及设备凭据。
+直接访问旧独立网关的本机回环地址时，服务端使用数据目录中已有的 `admin-token` 文件验证管理员身份，文件缺失时显示令牌登录。文件应以 `0600` 权限保存在本机。
+旧独立网关作为 HTTP 应用接入 local-llm-deploy 时，仍可使用 `console` 会话与 `bearer-file` 下游认证模式。
+统一网关验证管理会话后，从本机配置的 `token_file` 读取令牌并通过服务端请求头提供给下游；浏览器只使用统一网关会话。
 
 
 ## 工作台代理入口
