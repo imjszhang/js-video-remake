@@ -200,3 +200,15 @@ test('authentication failures are rate limited without echoing credentials or pa
     assert.match(code.code, /^[A-Za-z0-9_-]{22}$/);
     assert.equal(GATEWAY_ASSETS.size, 3);
 });
+
+
+test('local credential file authorizes direct local access while proxy access requires a supplied credential', async t => {
+    const f = await fixture(t);
+    assert.equal((await f.request('GET', '/api/gateway/devices')).status, 401);
+    await fs.writeFile(path.join(f.config.gateway.dataDir, 'admin-token'), f.initialized.adminToken, { mode: 0o600 });
+    assert.equal((await f.request('GET', '/api/gateway/devices')).status, 200);
+    assert.equal((await f.request('POST', '/api/gateway/pairings', {}, { Origin: f.base })).status, 201);
+    assert.equal((await f.request('GET', '/api/gateway/devices', undefined, { 'X-Gateway-Proxy': '1' })).status, 401);
+    assert.equal((await f.request('GET', '/api/gateway/devices', undefined, { 'X-Gateway-Proxy': '1', ...f.admin })).status, 200);
+    assert.equal((await f.request('POST', '/api/gateway/pairings', {}, { Origin: 'https://evil.example' })).status, 403);
+});

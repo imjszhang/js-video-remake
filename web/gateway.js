@@ -24,6 +24,7 @@ export function createGatewayApp({
     clearTimeoutImpl = globalThis.clearTimeout,
     now = () => Date.now(),
     apiBase = new URL('./api/gateway/', import.meta.url),
+    gatewaySessionUrl = null,
 } = {}) {
     const ids = ['page-status', 'login-panel', 'login-form', 'admin-token', 'login-button', 'dashboard', 'session-actions', 'refresh-button', 'logout-button', 'logout-retry-button', 'gateway-id', 'device-count', 'online-count', 'project-count', 'devices-list', 'projects-list', 'pairing-button', 'pairing-result', 'pairing-code', 'pairing-expiry', 'copy-pairing-button'];
     const ui = Object.fromEntries(ids.map(id => [id, doc.getElementById(id)]));
@@ -81,7 +82,8 @@ export function createGatewayApp({
             credentials: 'same-origin',
             mode: 'same-origin',
             cache: 'no-store',
-            ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+            headers: { 'X-Gateway-App-Request': '1', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+            ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         });
         const data = await response.json();
         if (!response.ok) {
@@ -194,7 +196,10 @@ export function createGatewayApp({
         ui['admin-token'].value = '';
         status('正在登录…');
         try {
-            await request('session', { method: 'POST', body: { token } });
+            if (gatewaySessionUrl) {
+                const response = await fetchImpl(gatewaySessionUrl, { method: 'POST', credentials: 'same-origin', headers: { Authorization: `Bearer ${token}`, 'X-Gateway-App-Request': '1' } });
+                if (!response.ok) throw new Error('统一网关认证失败');
+            } else await request('session', { method: 'POST', body: { token } });
             if (currentEpoch !== epoch) return;
             authenticated = true;
             ui['login-panel'].hidden = true;
@@ -212,7 +217,10 @@ export function createGatewayApp({
         const currentEpoch = epoch;
         ui['login-button'].disabled = true;
         try {
-            await request('session', { method: 'DELETE' });
+            if (gatewaySessionUrl) {
+                const response = await fetchImpl(gatewaySessionUrl, { method: 'DELETE', credentials: 'same-origin', headers: { 'X-Gateway-App-Request': '1' } });
+                if (!response.ok) throw new Error('统一网关退出失败');
+            } else await request('session', { method: 'DELETE' });
             if (currentEpoch === epoch) status('已退出登录。');
         } catch (error) {
             if (currentEpoch === epoch) {
@@ -302,4 +310,18 @@ export function createGatewayApp({
     };
 }
 
-if (typeof document !== 'undefined') createGatewayApp().start();
+async function startBrowserApp() {
+    const url = new URL('./api/v1/gateway-session', import.meta.url);
+    let gatewaySessionUrl = null;
+    try {
+        const response = await fetch(url, { credentials: 'same-origin' });
+        if (response.ok && (await response.json()).data?.mode === 'gateway') {
+            gatewaySessionUrl = url;
+            document.querySelector('label[for="admin-token"]').textContent = 'local-llm-deploy 访问令牌';
+            document.querySelector('#login-panel > p').textContent = '使用统一网关认证进入管理页面。';
+            await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'X-Gateway-App-Request': '1', 'X-Local-Console': '1' } });
+        }
+    } catch { /* 普通独立部署继续使用本地认证。 */ }
+    createGatewayApp({ gatewaySessionUrl }).start();
+}
+if (typeof document !== 'undefined') void startBrowserApp();

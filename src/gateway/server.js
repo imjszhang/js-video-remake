@@ -1,9 +1,10 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fields, gatewayError, MAX_BODY_BYTES, SESSION_TTL_MS, workbenchUrl } from './protocol.js';
 import { createPairing, createSession, deleteSession, heartbeatDevice, listGatewayDevices, listGatewayProjects,
-    registerDevice, requireInitialized, revokeGatewayDevice, unregisterDevice } from './store.js';
+    gatewayDataDir, registerDevice, requireInitialized, revokeGatewayDevice, unregisterDevice } from './store.js';
 
 const API = '/api/gateway';
 const COOKIE = 'remake_gateway_session';
@@ -83,7 +84,11 @@ export async function createGatewayServer(config, deps = {}) {
         responseHeaders(response, secure);
         let route;
         try {
-            const origin = publicUrl?.origin || new URL(`http://${request.headers.host || 'localhost'}`).origin;
+            const hostOrigin = new URL(`http://${request.headers.host || 'localhost'}`).origin;
+            const origin = request.headers['x-gateway-proxy'] === '1' ? hostOrigin : publicUrl?.origin || hostOrigin;
+            const localOrigin = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(hostOrigin).hostname)
+                && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket.remoteAddress)
+                && await fs.access(path.join(gatewayDataDir(config), 'admin-token')).then(() => true, () => false);
             const url = new URL(request.url, origin);
             route = url.pathname;
             if (publicPath !== '/' && route === publicPath.slice(0, -1) && ['GET', 'HEAD'].includes(request.method)) {
@@ -93,13 +98,34 @@ export async function createGatewayServer(config, deps = {}) {
             const method = request.method;
             const read = method === 'GET' || method === 'HEAD';
             if (!read) {
-                if (request.headers.origin && request.headers.origin !== origin || request.headers['sec-fetch-site'] === 'cross-site') {
+                if (request.headers.origin && request.headers.origin !== origin && !(localOrigin && request.headers.origin === hostOrigin) || request.headers['sec-fetch-site'] === 'cross-site') {
                     throw gatewayError('GATEWAY_FORBIDDEN', '请从同一网关页面发起操作。', 403);
                 }
                 if (url.search) throw gatewayError('GATEWAY_INVALID', '网关写入请求不接受查询参数。');
             }
+            if (route === '/status' && read) {
+                const { devices } = await listGatewayDevices(config, deps);
+                const escape = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+                const rows = devices.map(({ name, online, lastSeen }) =>
+                    `<tr><td>${escape(name)}</td><td>${online ? '在线' : '离线'}</td><td>${escape(lastSeen.replace('T', ' ').slice(0, 19))}</td></tr>`
+                ).join('');
+                const page = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="30"><title>设备状态</title><main><h1>设备状态</h1><table cellpadding="6"><thead><tr><th>设备名称</th><th>在线状态</th><th>最近心跳（UTC）</th></tr></thead><tbody>${rows}</tbody></table></main></html>`;
+                response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+                response.end(method === 'HEAD' ? undefined : page);
+                return;
+            }
             if (route === `${API}/health` && read) return json(response, 200, { ok: true, service: 'video-remake-gateway' }, method === 'HEAD');
             const credentials = auth(request);
+            const localHost = new URL(hostOrigin).hostname;
+            const localPeer = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket.remoteAddress);
+            if (!credentials.bearer && !credentials.session && !request.headers['x-gateway-proxy'] && localPeer
+                && ['localhost', '127.0.0.1', '[::1]'].includes(localHost)) {
+                try {
+                    credentials.bearer = (await fs.readFile(path.join(gatewayDataDir(config), 'admin-token'), 'utf8')).trim();
+                } catch (error) {
+                    if (error.code !== 'ENOENT') throw gatewayError('GATEWAY_AUTH_FILE', '本机认证文件不可读取。', 503);
+                }
+            }
             if (route === `${API}/session` && method === 'POST') {
                 limit(request, route);
                 const result = await createSession(config, await body(request), deps);
