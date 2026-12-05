@@ -233,7 +233,7 @@ export async function prepareExecutionEnvironment({ target, workspace, ownerWork
     const dependencies = await fs.realpath(path.join(ownerWorkspace, 'node_modules'));
     if (!inside(dependencies, executable)) throw requireManaged();
     const metadata = JSON.parse(await fs.readFile(path.join(dependencies, '@deepseek-ai/dsh/package.json'), 'utf8'));
-    if (target.backend.model === 'deepseek-flash' && metadata.version !== '0.2.1-rc.2') throw invalid('Image configuration requires a reviewed DSH capability version; revalidate before changing the pinned CLI.');
+    if (target.backend.model === 'deepseek-flash' && metadata.version !== '0.2.2-rc.5') throw invalid('Image configuration requires a reviewed DSH capability version; revalidate before changing the pinned CLI.');
     const requestedReadRoots = await Promise.all(readRoots.map(canonical));
     if (requestedReadRoots.some(root => inside(root, ownerWorkspace) || inside(ownerWorkspace, root) && !inside(dependencies, root))) throw invalid('Additional read roots must not expose the source repository.');
     const locks = lockedPaths.map(relative => path.join(workspace, projectPath(relative)));

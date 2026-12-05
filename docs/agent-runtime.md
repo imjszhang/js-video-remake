@@ -1,6 +1,6 @@
 # Agent 执行
 
-本项目通过 `js-agent-runtime` 调用本机 Agent CLI，记录任务输入、执行结果和日志。当前锁定本仓 `vendor/` 中基于 npm `0.3.1` 打包的 `0.3.1-local.2`，保留 Claude 系统启动入口兼容补丁和显式 MCP 接入接口，并统一 MCP 桥握手的实现版本标识；`npm ci` 从锁文件和仓内包复现安装。Node.js 要求为 22.15.0 或更新版本；DeepSeek Harness `@deepseek-ai/dsh@0.2.1-rc.2` 保留为项目锁定依赖，用于隔离复刻；普通运行也可显式选择全局 DSH。Claude Code `2.1.335`、Codex CLI `0.169.0` 也作为项目依赖精确锁定，统一由 `npm ci` 安装。
+本项目通过 `js-agent-runtime` 调用本机 Agent CLI，记录任务输入、执行结果和日志。当前锁定本仓 `vendor/` 中基于 npm `0.3.2` 打包的 `0.3.2-local.2`，保留 Claude 系统启动入口兼容补丁和显式 MCP 接入接口，并统一 MCP 桥握手的实现版本标识；`npm ci` 从锁文件和仓内包复现安装。Node.js 要求为 22.15.0 或更新版本；DeepSeek Harness `@deepseek-ai/dsh@0.2.2-rc.5` 保留为项目锁定依赖，用于隔离复刻；普通运行也可显式选择全局 DSH。Claude Code `2.1.335`、Codex CLI `0.169.0` 也作为项目依赖精确锁定，统一由 `npm ci` 安装。
 
 ## 执行器版本与升级
 
@@ -10,7 +10,9 @@
 | --- | --- | --- |
 | `claude-code` | `@anthropic-ai/claude-code` | `2.1.335` |
 | `codex` | `@openai/codex` | `0.169.0` |
-| `deepseek-harness` | `@deepseek-ai/dsh` | `0.2.1-rc.2` |
+| `deepseek-harness` | `@deepseek-ai/dsh` | `0.2.2-rc.5` |
+
+隔离复刻目标使用 `executable: "managed"`。在 macOS 的一次真实模型验证中，`repro-executor` 通过文件系统隔离探测后调用 `deepseek-flash`，根据文字规格生成蓝色 MP4。宿主独立核验了 96×64 像素、12 帧、12 fps 和 1 秒时长。
 
 macOS 方法复刻使用 `restricted-filesystem` 隔离模式时，DSH 目标应设为 `"executable": "managed"`，使用经过隔离与图像工具验证的项目版本。普通 Agent 运行可以另建一个目标，显式指定全局 DSH 的绝对路径；隔离模式拒绝外部版本，不会自动切换执行器或降级隔离。旧配置中的 DSH `managed` 仍受支持，禁用的 DSH 目标不会阻断其他目标的选择。
 

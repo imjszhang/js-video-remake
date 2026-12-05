@@ -113,7 +113,7 @@ test('native filesystem probe denies external reads, symlink escapes and writes 
     const code = `try{require('fs').writeFileSync(${JSON.stringify(path.join(workspace, 'task/spec.json'))},'changed');process.exit(2)}catch(e){if(!['EPERM','EACCES'].includes(e.code))throw e;console.log('locked')}`;
     assert.equal((await exec('/usr/bin/sandbox-exec', ['-f', profile, process.execPath, '-e', code])).stdout.trim(), 'locked');
     const version = await exec(result.target.harness.executable, ['--version'], { cwd: workspace, timeout: 10000, env: { ...process.env, HOME: stateDir, DSH_HOME: path.join(stateDir, 'dsh') } });
-    assert.match(version.stdout, /0\.2\.1-rc\.2/);
+    assert.equal(version.stdout.trim(), '0.2.2-rc.5');
     const profileArgs = ['--ro-bind', '/', '/', '--dev', '/dev', '--unshare-pid', '--proc', '/proc', '--die-with-parent', '--tmpfs', '/tmp', '--bind', workspace, workspace, '--'];
     const marker = path.join(workspace, 'must-not-execute');
     await assert.rejects(exec(process.execPath, [path.join(environmentRoot, 'inherited-runner.mjs'), ...profileArgs, '/usr/bin/touch', marker]), /outer filesystem boundary was not inherited/);
