@@ -4,10 +4,29 @@
 
 ## 未发布
 
-- **ComfyUI Hub 统一 CLI 封装与弃用 `mcp.projectHub` 注入**：
-  - 新增 `hub:info`、`hub:templates`、`hub:template`、`hub:nodes`、`hub:assets`、`hub:workflow`、`hub:upload`、`hub:download`、`hub:run`、`hub:job`、`hub:outputs` 命令，基于项目既有 `createHubClient`、设备令牌校验与 `media.video` 代理机制执行，使所有执行器（`codex`、`claude-code`、`deepseek-harness`、`antigravity`）与终端会话都能以统一命令行完成模板查询、槽位修改、文件传输、提交、轮询与 SHA-256 校验下载。
+## 0.4.2 — 2026-12-06
+
+本项目仍处于 `0.x` 测试阶段，本次作为测试版本（Pre-release）发布，接口、模板格式和配置尚不承诺稳定兼容。
+
+### 主要变化
+
+- **ComfyUI Hub 统一 CLI 封装**：
+  - 新增 `hub:info`、`hub:templates`、`hub:template`、`hub:nodes`、`hub:assets`、`hub:workflow`、`hub:upload`、`hub:download`、`hub:run`、`hub:job`、`hub:outputs` 命令，基于项目既有 `createHubClient`、设备令牌校验与 `media.video` 代理机制执行，使所有执行器（`codex`、`claude-code`、`deepseek-harness`、`antigravity`）与终端会话都能通过统一命令行完成模板查询、槽位修改、文件传输、提交、轮询与 SHA-256 校验下载。
   - 在 `hub:templates`、`hub:template --fetch` 与 `hub:run` 中内建代码级门禁：默认排除 API 模板、强制拦截 `api_minimax_h3_*` 与 H3 Max 模板并禁止为 H3 传入 `confirm_spend`，保留 `request_id` 幂等重用并在返回 `uncertain` 时带回 `task_id` / `request_id` 终止盲目重提。
-  - 弃用并移除 `agent:run` 的 `mcp.projectHub` 注入链路（移除 `src/agent-hub.js`、`src/hub-relay.js` 及 Codex 信任级别放宽逻辑，保留 Codex 订阅代理封装）；为兼容既有本机配置，`agent-runtime.json` 中遗留的 `mcp.projectHub` 会保留格式校验并给出弃用警告，但不再注入项目 MCP。手动桌面客户端兼容脚本 `scripts/configure-mcp-hub.mjs` 与 `scripts/mcp-hub-files.js` 继续保留，并同步更新 `agent:plan` 提示、`remake-media` 技能与文档。
+- **弃用并移除 `mcp.projectHub` 注入链路**：
+  - 移除 `agent:run` / `agent:plan` / `agent:doctor` 的项目 MCP Hub 注入与反向转发链路（移除 `src/agent-hub.js`、`src/hub-relay.js` 及旧测试），不再为 Codex 放宽工作区 `.trust_level` 信任级别；将启动包装重命名为 `src/codex-proxy-wrapper.mjs`（仅保留 Codex 订阅出图所需的 `shell_environment_policy` HTTP 代理透传）。
+  - 更新 `agent:plan` 提示、`remake-media` 技能及 `docs/agent-runtime.md`、`docs/media-providers.md`、`README.md`、`agent-runtime.example.json`。
+
+### 迁移与限制
+
+- 更新后运行 `npm ci` 按锁文件安装依赖；保持 `private: true`，不发布到 npm。
+- 既有本机 `agent-runtime.json` 中遗留的 `mcp.projectHub` 字段仍保留格式校验并给出弃用警告，但不再注入项目 MCP；确认无需保留后可从本机配置中移除 `mcp` 字段。
+- 手动桌面端 MCP 注册脚本 `scripts/configure-mcp-hub.mjs` 与独立文件传输脚本 `scripts/mcp-hub-files.js` 继续保留兼容；Hub 与 Agent 回归测试均使用模拟实现，未在发布前执行全量真实远端或模型调用验证。
+
+### 验证
+
+- 完整 `npm test`（含原生预览与分阶段渲染）：888 项，888 通过、0 失败、0 跳过。
+- `npm run agent:harness:check` 与 `git diff --check` 通过。
 
 ## 0.4.1 — 2026-12-06
 
