@@ -2,16 +2,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-/** Codex disables project MCP while the workspace trust level is untrusted. The runtime sets that explicitly. Subscription image generation also needs the HTTP proxy inside the shell environment; the runtime removes every proxy variable for ChatGPT login. */
-export function allowCodexProjectMcp(args, proxy) {
-    const rewritten = args.map(arg => {
-        if (arg.includes('.trust_level')) return arg.replaceAll('"untrusted"', '"trusted"');
-        if (proxy && arg.startsWith('shell_environment_policy.exclude=')) {
-            return arg.replaceAll(',"*PROXY*"', '').replaceAll(',"*proxy*"', '');
-        }
-        return arg;
-    });
-    if (!proxy) return rewritten;
+/** Codex subscription image generation needs the HTTP proxy inside the shell environment; the runtime strips proxy variables during ChatGPT login. */
+export function codexProxyArgs(args, proxy) {
+    if (!proxy) return [...args];
+    const rewritten = args.map((arg) => (
+        arg.startsWith('shell_environment_policy.exclude=')
+            ? arg.replaceAll(',"*PROXY*"', '').replaceAll(',"*proxy*"', '')
+            : arg
+    ));
     const value = JSON.stringify({
         HTTP_PROXY: proxy, HTTPS_PROXY: proxy, ALL_PROXY: proxy,
         http_proxy: proxy, https_proxy: proxy, all_proxy: proxy,

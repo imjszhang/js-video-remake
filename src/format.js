@@ -10,6 +10,84 @@ export function fail(error) {
     return result;
 }
 
+function formatHubHuman(data, write) {
+    if (data.command === 'hub:info') {
+        const remote = data.serverInfo?.remote || {};
+        const online = remote.online ? '在线' : '离线';
+        const extras = [
+            data.serverInfo?.bridge ? `bridge=${data.serverInfo.bridge}` : '',
+            remote.version ? remote.version : '',
+        ].filter(Boolean);
+        write(`Hub 服务: ${data.service} (${data.url})`);
+        write(`远端状态: ${online}${extras.length ? `  ${extras.join('  ')}` : ''}`);
+        write(`开放工具 (${data.tools.length}): ${data.tools.join(', ')}`);
+        return;
+    }
+    if (data.command === 'hub:templates') {
+        const list = data.result?.templates || data.result?.rows || data.result?.items || (Array.isArray(data.result) ? data.result : null);
+        write(`Hub 模板搜索: exclude_api=${data.excludeApi}${data.query ? `  query=${data.query}` : ''}${data.type ? `  type=${data.type}` : ''}`);
+        if (Array.isArray(list)) {
+            if (!list.length) write('未找到匹配模板。');
+            for (const row of list) {
+                const name = typeof row === 'string' ? row : row?.name || row?.id || 'unknown';
+                const tag = row?.api ? '[API]' : '[非API]';
+                const title = row?.title && row.title !== name ? `  ${row.title}` : '';
+                write(`- ${tag} ${name}${title}`);
+            }
+            return;
+        }
+        write(JSON.stringify(data.result, null, 2));
+        return;
+    }
+    if (data.command === 'hub:template') {
+        write(`Hub 模板: ${data.name}${data.fetched ? '（已提取工作流）' : ''}`);
+        if (data.result?.workflow_id) write(`workflow_id: ${data.result.workflow_id}`);
+        write(JSON.stringify(data.result, null, 2));
+        return;
+    }
+    if (data.command === 'hub:workflow') {
+        const prev = data.previousWorkflowId ? `（原 ${data.previousWorkflowId}）` : '';
+        write(`Hub 工作流: ${data.workflowId}${prev}  操作: ${data.action}`);
+        if (data.validation !== undefined) write(`校验结果: ${JSON.stringify(data.validation)}`);
+        if (data.slots !== undefined) write(`槽位: ${JSON.stringify(data.slots, null, 2)}`);
+        if (data.notes !== undefined) write(`注释: ${JSON.stringify(data.notes, null, 2)}`);
+        return;
+    }
+    if (data.command === 'hub:upload') {
+        if (data.asset) {
+            write(`已上传素材: ${data.asset.id}  bytes=${data.asset.bytes}  sha256=${data.asset.sha256}`);
+        } else {
+            write(`已选择素材: ${(data.assetIds || []).join(', ')}`);
+        }
+        if (data.comfy !== undefined) write(`ComfyUI 上传: ${JSON.stringify(data.comfy)}`);
+        return;
+    }
+    if (data.command === 'hub:download') {
+        write(`已下载素材: ${data.id} -> ${data.path}  bytes=${data.bytes}  sha256=${data.sha256}`);
+        return;
+    }
+    if (data.command === 'hub:run') {
+        write(`已提交 ${data.tool}: task_id=${data.taskId || '无'}  request_id=${data.requestId}${data.status ? `  status=${data.status}` : ''}`);
+        return;
+    }
+    if (data.command === 'hub:job') {
+        write(`Hub 任务 ${data.taskId}: status=${data.status}${data.uncertain ? '（状态未知 uncertain）' : ''}`);
+        if (data.task?.error) write(`详情: ${data.task.error}`);
+        return;
+    }
+    if (data.command === 'hub:outputs') {
+        write(`Hub 任务 ${data.taskId} 输出数: ${data.assets.length}`);
+        for (const asset of data.assets) {
+            write(`- ${asset.id}  ${asset.name || ''}${asset.sha256 ? `  sha256=${asset.sha256}` : ''}`.trimEnd());
+        }
+        for (const file of data.downloaded || []) {
+            write(`已下载: ${file.id} -> ${file.path}  bytes=${file.bytes}  sha256=${file.sha256}`);
+        }
+        return;
+    }
+    write(JSON.stringify(data.result ?? data, null, 2));
+}
+
 export function printHuman(result, write = (line) => process.stdout.write(`${line}\n`)) {
     if (result.data?.command?.startsWith('repro:')) {
         const data = result.data;
@@ -83,12 +161,12 @@ export function printHuman(result, write = (line) => process.stdout.write(`${lin
             if (data.plan.production) write(`制作: ${data.plan.production}${data.plan.pendingProduction ? '（预览编号，未保留；运行时分配正式编号）' : ''}`);
             write(`工作区: ${data.plan.workspace}`);
             write(`权限: ${data.plan.target.harness.permission}`);
-            if (data.plan.hubPlan) write(`MCP: ${data.plan.hubPlan.server.name}（${data.plan.hubPlan.server.enabledTools.length} 个工具；运行前检查连接）`);
             write(`计划: ${data.plan.execution.planHash}`);
             write(`任务: ${data.plan.instruction}`);
             for (const input of data.plan.inputs) write(`输入: ${input.path}  ${input.sha256}`);
             write('完整 prompt 和执行参数可用 --json 查看；此命令未执行任务。');
         } else write(JSON.stringify(data, null, 2));
+        for (const warning of data.warnings || []) write(`警告: ${warning}`);
         return;
     }
     if (!result.ok && !['doctor', 'media:doctor', 'download:doctor'].includes(result.data?.command)) {
@@ -378,6 +456,10 @@ export function printHuman(result, write = (line) => process.stdout.write(`${lin
     if (data?.command === 'media:transcribe') {
         write(`已转写: ${data.path}`);
         write(`下一步: ${data.next}`);
+        return;
+    }
+    if (data?.command?.startsWith('hub:')) {
+        formatHubHuman(data, write);
         return;
     }
     if (data?.command === 'media:land') {

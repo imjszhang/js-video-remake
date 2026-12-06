@@ -3,22 +3,22 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { allowCodexProjectMcp, codexHttpProxy } from '../src/codex-launch.js';
+import { codexHttpProxy, codexProxyArgs } from '../src/codex-launch.js';
 
-test('codex launch rewrites only the untrusted project trust level', () => {
+test('codex proxy args forward shell proxy vars while keeping workspace untrusted', () => {
     const workspace = '/tmp/video remake';
     const args = [
         'exec',
-        `-c`,
+        '-c',
         `projects.${JSON.stringify(workspace)}.trust_level="untrusted"`,
         '-c',
         'approval_policy="never"',
     ];
     const exclude = 'shell_environment_policy.exclude=["*KEY*","*TOKEN*","*SECRET*","*PASSWORD*","CODEX_HOME","*PROXY*","*proxy*"]';
-    assert.deepEqual(allowCodexProjectMcp([...args, '-c', exclude], 'http://127.0.0.1:8081/'), [
+    assert.deepEqual(codexProxyArgs([...args, '-c', exclude], 'http://127.0.0.1:8081/'), [
         'exec',
         '-c',
-        `projects.${JSON.stringify(workspace)}.trust_level="trusted"`,
+        `projects.${JSON.stringify(workspace)}.trust_level="untrusted"`,
         '-c',
         'approval_policy="never"',
         '-c',
@@ -30,6 +30,7 @@ test('codex launch rewrites only the untrusted project trust level', () => {
             NO_PROXY: 'localhost,127.0.0.1,::1', no_proxy: 'localhost,127.0.0.1,::1',
         })}`,
     ]);
+    assert.deepEqual(codexProxyArgs([...args, '-c', exclude]), [...args, '-c', exclude]);
 });
 
 test('codex http proxy reads only credential-free http proxy urls', async (t) => {

@@ -9,6 +9,7 @@ const COMMANDS = new Set([
     'paths', 'deliver', 'compare',
     'check', 'captions', 'normalize', 'studio', 'timeline',
     'media:doctor', 'media:prepare', 'media:image', 'media:video', 'media:speech', 'media:transcribe', 'media:land',
+    'hub:info', 'hub:templates', 'hub:template', 'hub:nodes', 'hub:assets', 'hub:workflow', 'hub:upload', 'hub:download', 'hub:run', 'hub:job', 'hub:outputs',
     'video:new', 'video:fork', 'video:list', 'video:render', 'video:import', 'video:add', 'video:pack', 'video:unpack', 'video:remix', 'video:generate', 'video:template',
     'template:script', 'template:voice',
     'voice:save', 'voice:list',
@@ -25,7 +26,7 @@ const COMMANDS = new Set([
     'harness:init', 'harness:teacher', 'harness:extract', 'harness:trial',
     'harness:retry', 'harness:check', 'harness:review', 'harness:judge', 'harness:publish', 'harness:status',
 ]);
-const BOOLEANS = new Set(['force', 'json', 'checkLogin', 'dryRun', 'baseline', 'evidence', 'run', 'step', 'stop', 'status', 'skipInstall', 'recursive', 'import', 'shareProjects', 'enabled']);
+const BOOLEANS = new Set(['force', 'json', 'checkLogin', 'dryRun', 'baseline', 'evidence', 'run', 'step', 'stop', 'status', 'skipInstall', 'recursive', 'import', 'shareProjects', 'enabled', 'includeApi', 'fetch', 'allowApi', 'validate', 'slots', 'notes', 'toComfy', 'confirmSpend', 'wait']);
 const REPEATABLE = new Set(['input', 'skill', 'image', 'require', 'select', 'at']);
 const CONFIG_KEYS = {
     config: 'configPath',
@@ -228,6 +229,20 @@ Reproduction options:
                               Transcribe with the configured provider into assets/<id>.transcript.json [--id ID --language L --force]
   media:land <slug> --kind image|video|audio --from FILE --intent TEXT --provider NAME
                               Copy a generated file into the production assets and ledger [--id ID]
+  hub:info                    查询项目 Comfy Hub 工具目录、桥接与远端 ComfyUI 状态
+  hub:templates               搜索 Hub 模板 [--query 文本 --type 类型 --include-api]（默认排除 API 模板）
+  hub:template <name>         查看模板详情 [--fetch [--allow-api] 生成当前设备工作流 ID]
+  hub:nodes [query]           查看远端 ComfyUI 节点信息 [--query 文本]
+  hub:assets                  列出当前设备在 Hub 上的素材
+  hub:workflow <workflow-id>  校验工作流、查槽位/注释，或修改槽位
+                              [--slots --notes --validate --patch-file JSON|--patch-json JSON|--address A (--value V|--value-json J)]
+  hub:upload [file]           上传本地文件到 Hub [--from FILE --name 名 --to-comfy]，或把已有 --asset-id 传入 ComfyUI
+  hub:download <asset-id> --out FILE [--sha256 HEX]
+                              从 Hub 下载素材并校验长度与 SHA-256（拒绝覆盖已有文件）
+  hub:run                     提交 Hub 生成任务（--workflow-id ID | --template NAME | --prompt TEXT）
+                              [--params FILE|--params-json JSON --request-id ID --allow-api --confirm-spend]
+  hub:job <task-id>           查询 Hub 任务状态 [--wait --poll-interval-ms N --wait-timeout-ms N]
+  hub:outputs <task-id>       取回任务输出 [--out FILE | --out-dir DIR]（附带 --out* 时自动校验并下载）
   agent:config               Inspect local agent targets (no credentials)
   agent:doctor               Check the selected agent CLI; optional --check-login
   agent:plan                 Preview the task and execution plan without running
@@ -286,6 +301,17 @@ Options:
   --voice-id ID              使用 voice:save 保存的音色；省略时用默认音色
   --request FILE             media:prepare / media:video 的素材需求 JSON；内部相对路径按工作区解析
   --require CAPABILITY       media:image / media:video / media:speech / media:transcribe 的额外能力要求，可重复
+  --workflow-id ID           hub:workflow / hub:run 的工作流素材 ID
+  --template NAME            hub:run 的模板名；--allow-api 仅允许明确授权的非 H3 API 模板
+  --prompt TEXT              video:generate / hub:run(generate_image) 的提示词
+  --params FILE              hub:run 的 JSON 参数文件；内联用 --params-json JSON
+  --request-id ID            hub:run 的幂等请求 ID（省略时自动生成并回显）
+  --task-id ID               media:video / hub:job / hub:outputs 的任务 ID
+  --asset-id ID              hub:upload --to-comfy / hub:download 的 Hub 素材 ID
+  --out-dir DIR              hub:outputs 自动校验并下载全部输出的目录
+  --sha256 HEX               hub:download 的预期 SHA-256 校验值
+  --to-comfy                 hub:upload 后调用 upload_file 将素材传到 ComfyUI 输入目录
+  --wait                     hub:job 持续轮询直到完成、失败、uncertain 或超时
   --stop --status             Studio preview lifecycle
   --workspace DIR
   --source-provider local|gateway-video|manifest (default: local)

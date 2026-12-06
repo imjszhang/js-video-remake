@@ -27,17 +27,13 @@ function fields(value, allowed, label) {
     }
 }
 
-function parseMcpSetting(value, label) {
+function checkDeprecatedMcp(value, label) {
     object(value, label);
     fields(value, ['projectHub'], label);
     if (value.projectHub !== undefined && typeof value.projectHub !== 'boolean') {
         throw invalid(`${label} projectHub must be a boolean.`);
     }
-    return value.projectHub;
-}
-
-export function resolveTargetMcp(settings, targetMcp) {
-    return targetMcp?.projectHub === undefined ? settings.mcp : { projectHub: targetMcp.projectHub };
+    return true;
 }
 
 function resolvePath(value, base, label) {
@@ -108,7 +104,11 @@ export async function loadAgentConfig(config, { configPath, env = config.env || 
     object(raw, 'Agent configuration');
     fields(raw, ['schemaVersion', 'defaultTarget', 'timeoutMs', 'targets', 'mcp'], 'agent configuration');
     if (raw.schemaVersion !== 1) throw invalid('Agent configuration schemaVersion must be 1.');
-    const mcp = { projectHub: raw.mcp === undefined ? false : (parseMcpSetting(raw.mcp, 'Agent mcp') ?? false) };
+    let hasDeprecatedMcp = false;
+    if (raw.mcp !== undefined) {
+        checkDeprecatedMcp(raw.mcp, 'Agent mcp');
+        hasDeprecatedMcp = true;
+    }
     const timeoutMs = raw.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : raw.timeoutMs;
     if (typeof timeoutMs !== 'number' || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1_000 || timeoutMs > MAX_TIMEOUT_MS) {
         throw invalid(`Agent timeoutMs must be an integer between 1000 and ${MAX_TIMEOUT_MS}.`);
@@ -125,7 +125,10 @@ export async function loadAgentConfig(config, { configPath, env = config.env || 
         if (entry.enabled !== undefined && typeof entry.enabled !== 'boolean') {
             throw invalid('Agent target enabled must be a boolean.');
         }
-        const targetProjectHub = entry.mcp === undefined ? undefined : parseMcpSetting(entry.mcp, 'Agent target mcp');
+        if (entry.mcp !== undefined) {
+            checkDeprecatedMcp(entry.mcp, 'Agent target mcp');
+            hasDeprecatedMcp = true;
+        }
         let target;
         try {
             const harness = entry.harness?.executable === 'managed'
@@ -143,13 +146,18 @@ export async function loadAgentConfig(config, { configPath, env = config.env || 
         return {
             ...target,
             enabled: entry.enabled ?? false,
-            ...(targetProjectHub === undefined ? {} : { mcp: { projectHub: targetProjectHub } }),
         };
     });
     if (raw.defaultTarget !== undefined && !names.has(raw.defaultTarget)) {
         throw invalid(`defaultTarget does not exist: ${raw.defaultTarget}`);
     }
-    return { configPath: selectedPath, defaultTarget: raw.defaultTarget, timeoutMs, mcp, targets };
+    const warnings = hasDeprecatedMcp
+        ? ['agent-runtime.json 中的 mcp.projectHub 注入已弃用且不再生效，请改用 node cli/remake.js hub:* 访问 Comfy Hub，并可从配置中移除 mcp 字段。']
+        : undefined;
+    return {
+        configPath: selectedPath, defaultTarget: raw.defaultTarget, timeoutMs, targets,
+        ...(warnings ? { warnings } : {}),
+    };
 }
 
 export function selectAgentTarget(settings, name, { requireEnabled = false } = {}) {
@@ -157,9 +165,9 @@ export function selectAgentTarget(settings, name, { requireEnabled = false } = {
     if (!selectedName) throw invalid('Choose an agent with --target or set defaultTarget in the agent configuration.');
     const selected = settings.targets.find((entry) => entry.name === selectedName);
     if (!selected) throw invalid(`Agent target does not exist: ${selectedName}`);
-    const { enabled, mcp, ...target } = selected;
+    const { enabled, ...target } = selected;
     if (requireEnabled && !enabled) {
         throw invalid(`Agent target ${selectedName} is disabled. Set enabled to true in the agent configuration before running it.`);
     }
-    return { target: structuredClone(target), enabled, ...(mcp ? { mcp: structuredClone(mcp) } : {}) };
+    return { target: structuredClone(target), enabled };
 }

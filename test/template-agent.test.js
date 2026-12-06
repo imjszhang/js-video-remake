@@ -213,7 +213,7 @@ test('template Agent options include antigravity targets and filter incompatible
     const file = path.join(f.config.workspace, 'agent-runtime.json');
     const settings = JSON.parse(await fs.readFile(file, 'utf8'));
     settings.targets.push({
-        name: 'antigravity-local', enabled: true, mcp: { projectHub: false },
+        name: 'antigravity-local', enabled: true,
         harness: { adapter: 'antigravity', executable: process.execPath, permission: 'workspace-write' },
         backend: { auth: 'agy-login', model: 'gemini-4-neon-high' },
     });

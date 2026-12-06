@@ -324,6 +324,12 @@ export function createHubClient(settings, { fetchImpl = fetch, timeoutMs = 12000
         await readyPromise;
     }
 
+    async function listTools({ callSignal } = {}) {
+        await ensureSession(callSignal);
+        const result = await rpc('tools/list', {}, { callSignal });
+        return Array.isArray(result?.tools) ? result.tools : [];
+    }
+
     async function callTool(name, args = {}, { callSignal } = {}) {
         await ensureSession(callSignal);
         const result = await rpc('tools/call', { name, arguments: args }, { callSignal });
@@ -473,5 +479,5 @@ export function createHubClient(settings, { fetchImpl = fetch, timeoutMs = 12000
         } catch { /* ignore cleanup failure */ }
     }
 
-    return { service: parsed.service, callTool, uploadAsset, downloadAsset, close };
+    return { service: parsed.service, listTools, callTool, uploadAsset, downloadAsset, close };
 }

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { agentStorageRoot, loadAgentConfig, resolveTargetMcp, selectAgentTarget } from '../src/agent-config.js';
+import { agentStorageRoot, loadAgentConfig, selectAgentTarget } from '../src/agent-config.js';
 
 function target(overrides = {}) {
     return {
@@ -42,7 +42,7 @@ test('loads strict runtime targets, defaults timeout and keeps omitted enabled f
     assert.equal(settings.configPath, configPath);
     assert.equal(settings.defaultTarget, 'codex-api');
     assert.equal(settings.timeoutMs, 600_000);
-    assert.deepEqual(settings.mcp, { projectHub: false });
+    assert.equal(settings.warnings, undefined);
     assert.deepEqual(settings.targets, [{ ...target(), enabled: false }]);
     const selected = selectAgentTarget(settings);
     assert.equal(selected.enabled, false);
@@ -52,7 +52,7 @@ test('loads strict runtime targets, defaults timeout and keeps omitted enabled f
     await assert.rejects(fs.stat(f.env.VIDEO_REMAKE_AGENT_HOME), { code: 'ENOENT' });
 });
 
-test('MCP configuration is explicit and rejects unknown fields or non-boolean enablement', async (t) => {
+test('deprecated MCP configuration is validated, stripped, and emits a deprecation warning', async (t) => {
     const f = await fixture(t);
     for (const mcp of [null, [], 'true', { projectHub: 'true' }, { projectHub: 1 }, { projectHub: true, servers: [] }]) {
         await f.write({ schemaVersion: 1, targets: [target()], mcp });
@@ -62,7 +62,10 @@ test('MCP configuration is explicit and rejects unknown fields or non-boolean en
     }
     for (const mcp of [{}, { projectHub: false }, { projectHub: true }]) {
         await f.write({ schemaVersion: 1, targets: [target()], mcp });
-        assert.deepEqual((await loadAgentConfig(f.config)).mcp, { projectHub: mcp.projectHub ?? false });
+        const loaded = await loadAgentConfig(f.config);
+        assert.equal(loaded.mcp, undefined);
+        assert.equal(loaded.warnings?.length, 1);
+        assert.match(loaded.warnings[0], /mcp\.projectHub/);
     }
     await f.write({
         schemaVersion: 1,
@@ -73,14 +76,14 @@ test('MCP configuration is explicit and rejects unknown fields or non-boolean en
         ],
     });
     const settings = await loadAgentConfig(f.config);
+    assert.equal(settings.mcp, undefined);
+    assert.equal(settings.warnings?.length, 1);
     const inherited = selectAgentTarget(settings, 'codex-api');
     assert.equal(inherited.target.mcp, undefined);
     assert.equal(inherited.mcp, undefined);
-    assert.deepEqual(resolveTargetMcp(settings, inherited.mcp), { projectHub: true });
     const overridden = selectAgentTarget(settings, 'antigravity-local');
     assert.equal(overridden.target.mcp, undefined);
-    assert.deepEqual(overridden.mcp, { projectHub: false });
-    assert.deepEqual(resolveTargetMcp(settings, overridden.mcp), { projectHub: false });
+    assert.equal(overridden.mcp, undefined);
 });
 
 test('explicit configuration path takes priority over environment and workspace defaults', async (t) => {
@@ -193,7 +196,7 @@ test('loads the checked-in example with every target disabled without looking up
     const antigravity = selectAgentTarget(settings, 'antigravity-local');
     assert.equal(antigravity.target.harness.adapter, 'antigravity');
     assert.equal(antigravity.target.harness.executable, 'agy');
-    assert.deepEqual(antigravity.mcp, { projectHub: false });
+    assert.equal(settings.warnings, undefined);
     assert.ok(settings.targets.every((entry) => entry.enabled === false));
     assert.deepEqual(settings.targets.map((entry) => entry.name), ['codex-native', 'claude-local', 'deepseek-flash', 'codex-api', 'antigravity-local']);
 });

@@ -2,9 +2,6 @@
   "schemaVersion": 1,
   "defaultTarget": "deepseek-flash",
   "timeoutMs": 600000,
-  "mcp": {
-    "projectHub": false
-  },
   "targets": [
     {
       "name": "codex-native",
@@ -71,9 +68,6 @@
     {
       "name": "antigravity-local",
       "enabled": false,
-      "mcp": {
-        "projectHub": false
-      },
       "harness": {
         "adapter": "antigravity",
         "executable": "agy",

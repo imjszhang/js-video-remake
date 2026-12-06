@@ -232,29 +232,28 @@ node cli/remake.js media:transcribe demo --from speech.wav --require word-timest
 
 ```bash
 node cli/remake.js media:doctor --task video --json
-node scripts/configure-mcp-hub.mjs
+node cli/remake.js hub:info --json
 ```
 
-第二条命令读取相同的地址和令牌，生成本项目的 `.codex/config.toml`、`.mcp.json`、`.cursor/mcp.json`，服务名为 `comfy-hub`，使用 Streamable HTTP。令牌与连接文件必须位于项目内且已被 Git 忽略，不能用符号链接；连接文件含设备令牌，均以 `0600` 权限保存，不复制进公开材料。脚本不写全局配置、不连接 Hub，也不提交生成任务。已有 JSON 配置中的其他服务与设置保留；任何非本脚本生成的非空 Codex TOML 都会保留并报错，需手动合并连接。指定其他工作区或临时覆盖连接可用 `--workspace DIR`、`--url HTTP_MCP_URL`、`--token-file PATH`。
+配置完成后，`node cli/remake.js hub:*` 命令及 `agent:run` 会直接读取项目的 `hubUrl`、`hubTokenFile` 与出片代理访问 Hub（无需为 `agent:run` 注册 MCP 连接；旧配置中的 `mcp.projectHub` 已弃用）。若你个人在桌面或终端直接打开 Codex、Claude Code 或 Cursor 且仍想以 MCP 方式挂载 `comfy-hub`，可按需运行 `node scripts/configure-mcp-hub.mjs` 生成 `.codex/config.toml`、`.mcp.json`、`.cursor/mcp.json`：令牌与连接文件必须位于项目内且已被 Git 忽略，不能用符号链接，连接文件以 `0600` 权限保存；任何非本脚本生成的非空 Codex TOML 都会保留并报错，需手动合并连接。指定其他工作区或临时覆盖连接可用 `--workspace DIR`、`--url HTTP_MCP_URL`、`--token-file PATH`。
 
-上述注册脚本用于直接使用本项目的 Codex、Claude Code 或 Cursor；重开客户端，按要求信任项目或启用连接，再确认工具列表出现 `comfy-hub`。
-
-通过 `npm run agent:run` 执行时，在本机 `agent-runtime.json` 顶层设置 `"mcp": { "projectHub": true }`。默认关闭；启用后仅按项目的 `media.video.hubUrl` / `hubTokenFile` 注入 `comfy-hub`，不读取三份客户端连接文件或继承全局 MCP，因此无需先运行注册脚本。支持 Codex、Claude Code 和 DeepSeek Harness；`contextMode: project` 本身不启用 MCP。只读目标最多开放 9 个查询工具，其他任务权限最多开放 17 个工具，仍受已有设备令牌限制。配置、检查与凭据处理见 [Agent 执行](agent-runtime.md#在-agent-任务中使用-mcp-hub)。
-
-Hub 模式会完成 MCP 初始化、读取工具目录，并调用 `server_info` 检查桥接与远端 ComfyUI；还会核对生成流程需要的工具是否对当前设备开放。检查不提交生成任务，也不保证所选模板的节点、模型、显存或付费额度就绪。Agent 仍需能看到自己的 `comfy-hub` 工具，并按返回的实际 schema 调用。
+`media:doctor --task video` 会完成 Hub MCP 初始化、读取工具目录并调用 `server_info` 检查桥接与远端 ComfyUI，核对生成流程需要的工具是否对当前设备开放。检查不提交生成任务，也不保证所选模板的节点、模型、显存或付费额度就绪。详见 [Agent 执行](agent-runtime.md#在-agent-任务中使用-comfy-hub)。
 
 Hub 以设备管理素材与任务：本机文件上传后使用 `asset_id` / `workflow_id`；生成返回 `task.id`，查询与取回使用 `task_id`。每次逻辑提交使用固定的 `request_id`，超时后先查询已有任务。`fetch_outputs` 返回 Hub 素材与下载地址，须携带同一设备令牌下载到当前项目所在设备，取得实际本地文件后才运行 `media:land`。Hub 上的路径、素材 ID 和远端 `prompt_id` 都不能直接当作本机文件。
 
-文件传输脚本默认读取项目的 `hubUrl` / `hubTokenFile`，从服务地址提取服务标识，并使用出片任务的代理（未单独设置时用顶层 `proxy`）。只上传或下载文件，生成仍由 Agent 直接调用 MCP：
+日常操作与文件传输统一通过项目 `hub:*` 命令执行：默认读取 `media.video` 的 `hubUrl` / `hubTokenFile` 与出片代理（未单独设置时用顶层 `proxy`），查完、跑完、校验下载后再走同一套本地落地入口：
 
 ```bash
-node scripts/mcp-hub-files.js upload ./reference.png
-node scripts/mcp-hub-files.js download <asset-id> --out ./result.mp4 --sha256 <返回的sha256>
+node cli/remake.js hub:info
+node cli/remake.js hub:upload ./reference.png --to-comfy
+node cli/remake.js hub:download <asset-id> --out ./result.mp4 --sha256 <返回的sha256>
 node cli/remake.js media:land <slug> --kind video --from ./result.mp4 \
   --intent "<素材用途>" --provider comfy.run_workflow
 ```
 
-上传后使用返回的 `id`；下载的 `asset-id` 来自 `fetch_outputs` 的 `assets`。建议始终提供返回的 `sha256` 核对文件内容；响应缺少文件长度时必须提供，校验失败不会保存结果。下载目录须已存在，已有文件不会覆盖。传输脚本同样支持 `--workspace DIR`、`--url HTTP_MCP_URL`、`--token-file PATH`，令牌文件必须是 `0600` 权限的普通文件，不能用符号链接。上传参考素材与最终下载都使用当前设备令牌，不接受其他设备的素材 ID。
+项目已内置完整的 `hub:*` 命令行包装（`hub:info`、`hub:templates`、`hub:template`、`hub:nodes`、`hub:assets`、`hub:workflow`、`hub:upload`、`hub:download`、`hub:run`、`hub:job`、`hub:outputs`），会直接读取 `media.video` 的 Hub 配置与出片代理、自动默认排除 API 模板并拦截禁止的 MiniMax H3 API 模板；因此在任何执行器（Antigravity、Codex、Claude Code、DeepSeek Harness）与终端会话中都可直接完成全流程，不再依赖 `mcp.projectHub` 注入。
+
+原有独立传输脚本 `node scripts/mcp-hub-files.js upload/download` 仍保持兼容。上传后使用返回的 `id`；下载的 `asset-id` 来自 `fetch_outputs`（或 `hub:outputs`）的 `assets`。建议始终提供返回的 `sha256` 核对文件内容；响应缺少文件长度时必须提供，校验失败不会保存结果。下载目录须已存在，已有文件不会覆盖。传输脚本同样支持 `--workspace DIR`、`--url HTTP_MCP_URL`、`--token-file PATH`，令牌文件必须是 `0600` 权限的普通文件，不能用符号链接。上传参考素材与最终下载都使用当前设备令牌，不接受其他设备的素材 ID。
 
 完整操作与直连兼容方式见 [ComfyUI MCP 指南](../.agents/skills/remake-media/providers/comfy-mcp.md)。Hub 首版不开放安装节点、下载模型或重启远端 ComfyUI；缺少依赖时交由服务管理员处理。
 
@@ -357,7 +356,7 @@ Azure（示例区域必须替换为实际 Speech 资源支持的区域）：
 
 **MCP Hub 的 ComfyUI 服务**
 
-- Streamable HTTP 地址为 `/mcp/<服务标识>`，通过项目独立设备令牌认证。CLI 探活调用 `initialize`、`tools/list`、`server_info`，读取 `remote.online` 和 `remote.version`；直接客户端使用项目连接配置，`agent:run` 通过显式 `mcp.projectHub` 单独加载当前项目 Hub。
+- Streamable HTTP 地址为 `/mcp/<服务标识>`，通过项目独立设备令牌认证。CLI 探活与 `hub:*` 命令调用 `initialize`、`tools/list`、`server_info` 及对应 MCP 工具，读取 `remote.online` 和 `remote.version`（`agent:run` 统一通过 `hub:*` 命令使用项目连接，已弃用 `mcp.projectHub` MCP 注入；桌面直连客户端如需手动挂载 MCP，可使用 `scripts/configure-mcp-hub.mjs`）。
 - 工具包括 `server_info`、`search_templates`、`get_template`、`nodes`、`fetch_template`、`validate_workflow`、`list_workflow_slots`、`list_workflow_notes`、`set_workflow_slot`、`put_asset`、`list_assets`、`upload_file`、`run_template`、`run_workflow`、`generate_image`、`job`、`fetch_outputs`，实际可用目录受设备权限与服务工具范围限制。
 - 输入工作流用 `workflow_id`，素材上传到 ComfyUI 用 `asset_ids`；`run_workflow` / `run_template` / `generate_image` 异步返回 `task.id`，不传 `wait`。用 `job(task_id=...)` 查询，`fetch_outputs(task_id=...)` 取回 Hub 素材，再下载到客户端。重试同一提交复用 `request_id`。
 - 模板：`video_minimax_h3_r2v`、`video_minimax_h3_fun_controlnet_union`、`video_minimax_h3_multiframe_reference`，以及 `video_fastvideo_fasth3_*`。

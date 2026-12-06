@@ -57,7 +57,7 @@ npm run agent:run -- --instruction '只读检查本项目并报告结果'
 | `claude-local` | 项目托管 `claude`，使用 CLI 的用户配置及认证 | `configured`，由本机设置选择模型；`contextMode: project` |
 | `deepseek-flash` | 项目托管 `dsh`，从环境变量或 `.env.agent.local` 取 `DEEPSEEK_API_KEY` | `deepseek-flash`；Messages 根地址 `https://api.deepseek.com/anthropic`；`contextMode: project` |
 | `codex-api` | 项目托管 `codex`，从 `OPENAI_API_KEY` 取密钥 | `gpt-6.1-sol`；Responses 地址 `https://api.openai.com/v1` |
-| `antigravity-local` | 系统 `agy`，复用 CLI 已缓存的 Google 登录（`agy-login`） | `gemini-4-neon-high`；`reasoningEffort: high`；目标级关闭 `mcp.projectHub` |
+| `antigravity-local` | 系统 `agy`，复用 CLI 已缓存的 Google 登录（`agy-login`） | `gemini-4-neon-high`；`reasoningEffort: high` |
 
 先在对应 CLI 完成本机登录，或设置相应 API key 环境变量 / `.env.agent.local`。`antigravity` 也支持 `backend.auth: "gemini-api-key"`（默认读取 `GEMINI_API_KEY`，可选 `apiKeyEnv`、`baseURL` 与 `reasoningEffort`），模型 ID 可通过本机 `agy models` 查看。示例中的 `codex`、`claude-code`、`deepseek-harness` 使用 `harness.executable: "managed"`，`antigravity-local` 使用系统 `agy`（或改为绝对路径）。五个示例的权限均为 `workspace-write`；现有本机配置保留用户选择的权限。
 
@@ -70,7 +70,7 @@ npm run agent:run -- --target codex-native \
   --instruction '阅读项目说明，检查制作流程并提出改进建议'
 ```
 
-`doctor` 检查 CLI 能否返回版本信息；`--check-login` 额外检查本机登录元信息（`antigravity` 的 `agy-login` 无无凭据探测命令，会标记为 `skipped` 并在实际执行时使用已缓存登录）。API 目标（含 `gemini-api-key`）检查所需模型密钥能否从环境变量或本机文件取得，不发送模型请求。显式启用项目 MCP Hub 时，还会读取设备令牌并检查 Hub 工具与远端 ComfyUI，不提交生成。检查通过不能证明模型端点、账号额度或生产工作流就绪。禁用目标仍可检查配置、执行 `doctor` 和预览 `plan`，只有 `run` 要求显式启用。
+`doctor` 检查 CLI 能否返回版本信息；`--check-login` 额外检查本机登录元信息（`antigravity` 的 `agy-login` 无无凭据探测命令，会标记为 `skipped` 并在实际执行时使用已缓存登录）。API 目标（含 `gemini-api-key`）检查所需模型密钥能否从环境变量或本机文件取得，不发送模型请求。检查通过不能证明模型端点、账号额度或生产工作流就绪。禁用目标仍可检查配置、执行 `doctor` 和预览 `plan`，只有 `run` 要求显式启用。Comfy Hub 连通性由 `media:doctor --task video` 与 `node cli/remake.js hub:info` 单独检查。
 
 ## 配置字段
 
@@ -81,47 +81,26 @@ npm run agent:run -- --target codex-native \
 | `schemaVersion` | 必须为 `1` |
 | `defaultTarget` | 可选，必须对应已有目标；命令行 `--target` 优先 |
 | `timeoutMs` | 默认 `600000`，整数范围 `1000–86400000` |
-| `mcp.projectHub` | 可选布尔值，默认 `false`；`true` 时仅载入项目配置的 `comfy-hub` |
 | `targets` | 目标数组，每个目标的 `name` 必须唯一 |
 | `targets[].enabled` | 布尔值，省略为 `false` |
 | `targets[].harness` | `adapter`、`executable`、`permission`，以及可选的 `contextMode` |
 | `targets[].backend` | 认证、模型与 API 协议等，按 runtime 对应 adapter 校验 |
-| `targets[].mcp` | 可选 `{ "projectHub": boolean }`，为单个目标显式覆盖顶层 `mcp.projectHub` |
+
+旧版顶层与目标级 `mcp.projectHub` 字段已弃用：为兼容既有本机配置，读取时仍校验字段格式并给出弃用提示，但不再向子进程注入项目 MCP，也不会放宽 Codex 工作区信任级别；确认无需保留后可从本机 `agent-runtime.json` 中删除该字段。
 
 顶层和目标对象拒绝未知字段；harness/backend 也由 runtime 校验。Codex 的 API 目标使用 `responses`，Claude Code / DeepSeek Harness 的 API 目标使用 `anthropic-messages`，Antigravity 使用专用的 `agy-login` 或 `gemini-api-key`（不支持 `contextMode: "project"`，`reasoningEffort` 支持 `low`/`medium`/`high`/`xhigh`/`max`）。API 目标通过 `apiKeyEnv` 指定环境变量名（`gemini-api-key` 省略时默认 `GEMINI_API_KEY`）。
 
 没有 `--target` 或 `defaultTarget` 时，只有配置中恰好一个目标才会自动选择；多个目标必须明确选择。`permission` 支持 `read-only`、`workspace-write`；`bypass` 仅适用于 runtime 支持的 Claude 本机配置、DeepSeek Harness 或 Antigravity 组合，应按任务需要自行配置。
 
-## 在 Agent 任务中使用 MCP Hub
+## 在 Agent 任务中使用 Comfy Hub
 
-先按[素材服务说明](media-providers.md#通过-mcp-hub-连接-comfyui)配置项目 `media.video.hubUrl` / `hubTokenFile`，沿用已有设备令牌；令牌需要访问指定 ComfyUI 服务。然后在本机 `agent-runtime.json` 的顶层添加以下字段，保留已有目标和其他设置：
+先按[素材服务说明](media-providers.md#通过-mcp-hub-连接-comfyui)配置项目 `media.video.hubUrl` / `hubTokenFile`，沿用已有设备令牌；令牌需要访问指定 ComfyUI 服务。
 
-```json
-{
-  "mcp": {
-    "projectHub": true
-  }
-}
-```
+所有执行器（`codex`、`claude-code`、`deepseek-harness`、`antigravity`）在 `agent:run` 中统一通过项目命令行 `node cli/remake.js hub:*`（如 `hub:info`、`hub:templates`、`hub:workflow`、`hub:upload`、`hub:run`、`hub:job`、`hub:outputs`、`hub:download`）使用 Comfy Hub。CLI 进程内读取 `0600` 设备令牌与 `media.video.proxy`（未设置时用顶层 `proxy`），无需先运行 `scripts/configure-mcp-hub.mjs`，也不向子进程环境或 MCP 配置写入项目 Hub 令牌；详细命令与门禁见 [ComfyUI 指南](../.agents/skills/remake-media/providers/comfy-mcp.md)。
 
-省略或设为 `false` 时，任务继续隔离 MCP，不读取 Hub 令牌。设为 `true` 时，包装层只从当前项目的 `media.video.hubUrl` / `hubTokenFile` 提供一个名为 `comfy-hub` 的 HTTP MCP 服务；不继承全局 MCP，也不读取 `.mcp.json`、`.codex/config.toml` 或 `.cursor/mcp.json` 的服务列表。`codex`、`claude-code`、`deepseek-harness` 三种 adapter 均支持，`contextMode: project` 本身不会打开 MCP。对于不支持项目 MCP Hub 的 adapter（如 `antigravity`），当顶层开启 `mcp.projectHub: true` 时，可在该目标下显式设置 `"mcp": { "projectHub": false }` 跳过 Hub，其余目标仍保持开启。
+`agent:run` 不再注入 `comfy-hub` MCP，也不再为 Codex 放宽工作区信任级别。若个人在桌面或终端手动打开 Codex、Claude Code、Cursor 并仍希望直连 `comfy-hub` MCP，可按需运行 `scripts/configure-mcp-hub.mjs` 生成对应客户端连接文件；这两种方式彼此独立。
 
-`agent:run` 不需要先执行 `scripts/configure-mcp-hub.mjs`；该脚本仍用于直接打开的 Codex、Claude Code、Cursor 会话。两种启动方式使用同一个项目 Hub 地址与设备令牌，但各自决定如何加载连接。
-
-工具范围同时受任务权限和 Hub 设备权限限制，目录展示和实际调用都会检查。Codex 使用原生 HTTP 连接；Claude Code / DeepSeek Harness 由运行器内置的连接桥转发到固定的项目 Hub，仍以 MCP 工具方式调用：
-
-- `harness.permission: "read-only"` 只提供 9 个只读工具：`server_info`、`search_templates`、`get_template`、`nodes`、`validate_workflow`、`list_workflow_slots`、`list_workflow_notes`、`job`、`list_assets`。
-- 其他受支持的任务权限最多提供 Hub 的 17 个 ComfyUI 工具；设备令牌的 `read` / `generate` 权限与服务工具范围继续生效，不因为启动 Agent 而扩大授权。生成仍需要当前任务授权，文件与任务流程见 [ComfyUI 指南](../.agents/skills/remake-media/providers/comfy-mcp.md)。
-
-```bash
-npm run agent:plan -- --instruction '仅检查 comfy-hub 的服务状态，不生成素材' --json
-npm run agent:doctor
-npm run agent:run -- --instruction '仅调用 comfy-hub 的 server_info，报告远端状态，不生成素材'
-```
-
-`plan` 只记录不含令牌的连接请求描述，不读取令牌、不访问 Hub，也不创建 MCP 文件。`doctor` 和 `run` 会验证既有设备令牌与远端服务；配置或连接无效时直接报错，不改用直连或加载其他 MCP。项目配置了 `proxy` 时，Hub 检查和非本机 Hub 的调用经该 SOCKS 代理：执行进程只连接本机 Hub 转发端口。Codex 订阅的模型请求和内置出图优先使用 `media.image.proxy` 里的 HTTP 代理；没有时才用 Codex 本机配置里的 HTTP 代理。项目的 SOCKS 出口不能访问该服务，运行时又会从 shell 环境移除代理变量；`agent:run` 启动 Codex 时把这条 HTTP 代理写回进程和 shell。出片的 `comfy-hub` 使用 `media.video.proxy`，未设置时用顶层 `proxy`。运行时把工作区标为未受信任时会关掉 MCP，启动时改为受信任，以允许本次注入的 `comfy-hub`。`run` 会实际调用选定模型执行指令，上面的示例只检查服务状态。
-
-Hub 令牌只在执行时通过子进程凭据环境传入，不拼入 prompt 或命令参数。需要 MCP 临时配置时，文件中只保存环境变量引用，退出时清理；项目包装层和 runtime 都对已知凭据脱敏，运行记录与日志不保存令牌明文。
+Codex 订阅的模型请求和内置出图优先使用 `media.image.proxy` 里的 HTTP 代理；没有时才用 Codex 本机配置里的 HTTP 代理。因为 `agent:run` 启动 Codex 时会重置 shell 代理变量，包装器保留 `shell_environment_policy` 中的 HTTP 代理以支持订阅出图，同时维持工作区隔离检查。
 
 ## 指令与项目上下文
 
@@ -162,17 +141,17 @@ npm run agent:run -- --continue RUN_ID --instruction '把字幕改短，节奏�
 
 带制作的运行从准备阶段就把状态写到该制作的 `agent-activity.json`，包括运行 ID、对标参考、任务摘要、最近说明和已经建立的代码视频包。工作台项目页因此在模型还在工作时就能看到这一轮。任务会被要求随手写入分析和视频包，不要等整次运行结束再集中落盘。刷新工作台就能看到工程；下一次 `--continue` 从这些文件接着做。
 
-`--json` 可查看完整 prompt、执行参数和输入哈希。`plan` 只读项目输入，不执行 CLI、读取 API key 或 Hub 设备令牌、创建运行目录或修改项目；启用项目 Hub 时只包含无令牌的连接请求描述。`agent:plan --continue RUN_ID` 只预览续接任务。
+`--json` 可查看完整 prompt、执行参数和输入哈希。`plan` 只读项目输入，不执行 CLI、读取 API key 或 Hub 设备令牌、创建运行目录或修改项目。`agent:plan --continue RUN_ID` 只预览续接任务。
 
 ## 执行范围
 
 运行的 cwd 是实际项目根目录。Agent 直接读写本项目，权限由所选 CLI 按 `harness.permission` 实施。输入哈希用于记录当次读取内容；本项目不创建 staging 工作区，也不把输入列表当作文件访问沙箱或冻结快照。
 
-runtime 默认收紧自动技能发现。需要技能时可用 `--skill` 明确传入；Claude Code 的 `claude-config` 和 DeepSeek Harness 可通过 `contextMode: project` 使用其支持的项目上下文。`antigravity` 打印模式保留真实用户主目录，因此本机 `~/.gemini` 下的用户技能、插件、hooks 与 MCP 仍在作用域内，不属于纯项目隔离白名单。外部 CLI 不继承发起方的对话、附件、已连接 MCP 工具或插件能力（除非对应 CLI 本机自身携带，如 `antigravity` 的 `~/.gemini`）；需要的资料应作为项目文件传入。项目 MCP Hub 默认关闭，仅在 `mcp.projectHub: true` 时由包装层提供当前项目的 `comfy-hub`，不导入其他全局或项目 MCP。
+runtime 默认收紧自动技能发现。需要技能时可用 `--skill` 明确传入；Claude Code 的 `claude-config` 和 DeepSeek Harness 可通过 `contextMode: project` 使用其支持的项目上下文。`antigravity` 打印模式保留真实用户主目录，因此本机 `~/.gemini` 下的用户技能、插件、hooks 与 MCP 仍在作用域内，不属于纯项目隔离白名单。外部 CLI 不继承发起方的对话、附件、已连接 MCP 工具或插件能力（除非对应 CLI 本机自身携带，如 `antigravity` 的 `~/.gemini`）；需要的资料应作为项目文件传入。`agent:run` 不注入项目 MCP 服务，Hub 能力统一通过项目 CLI `node cli/remake.js hub:*` 提供。
 
 任务提示要求保留已有制作、草稿和交付版本，但这是一条提示约定，不是文件覆盖保护。包装层不会在成功后自动导入产物、发布、重试或恢复任务；任务本身仍按用户指令执行。
 
-`agent:run` 和 `agent:plan` 会把项目当前四项素材 provider 的名称、执行方式和调用入口写进提示，并授权本次任务使用它们。程序执行的 provider 仍由 `media:image`、`media:video`、`media:speech`、`media:transcribe` 读取本机密钥；`comfy-mcp` 只在 `mcp.projectHub: true` 时通过已加载的 `comfy-hub` 调用。提示不包含密钥、令牌、密钥文件路径或服务地址。用户任务明确禁止某一类生成时，该禁止优先于这项授权。与任务无关时不应调用。
+`agent:run` 和 `agent:plan` 会把项目当前四项素材 provider 的名称、执行方式和调用入口写进提示，并授权本次任务使用它们。程序执行的 provider 仍由 `media:image`、`media:video`、`media:speech`、`media:transcribe` 读取本机密钥；已配置 `media.video.hubUrl` / `hubTokenFile` 的 `comfy-mcp` 会提示通过 `node cli/remake.js hub:*` 操作 Hub。提示不包含密钥、令牌、密钥文件路径或服务地址。用户任务明确禁止某一类生成时，该禁止优先于这项授权。与任务无关时不应调用。
 
 ## 状态、日志与取消
 

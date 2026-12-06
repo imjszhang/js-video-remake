@@ -17,7 +17,7 @@ const HELP = `用法：node scripts/configure-mcp-hub.mjs [--workspace DIR] [--u
 默认读取本项目 media.video.hubUrl / hubTokenFile，配置 Codex、Claude Code、Cursor。
 令牌必须保存在项目内、已被 Git 忽略的私有文件中；本脚本不连接 Hub、不调用生成。
 已有非本脚本生成的 Codex TOML 会原样保留并报错；JSON 保留其他服务和设置。
-连接配置供直接打开的 Agent 使用；agent:run 需显式设置 mcp.projectHub: true，不读取这些连接文件。
+连接配置仅面向手动在桌面或终端直接打开本项目且希望直调 MCP 的会话；agent:run 不读取这些连接文件，推荐所有会话统一执行 node cli/remake.js hub:*。
 `;
 
 function object(value) {
@@ -189,7 +189,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
         if (options.help) process.stdout.write(HELP);
         else {
             const result = await configureMcpHub(options);
-            process.stdout.write(`已配置项目 MCP 服务 ${result.server}：${result.files.join('、')}。\n请重新打开本项目的 Agent 会话；agent:run 需显式设置 mcp.projectHub: true，不读取这些连接文件。\n`);
+            process.stdout.write(`已配置项目 MCP 服务 ${result.server}：${result.files.join('、')}。\n如在手动打开的会话中直接调用 MCP，请重新打开项目会话；agent:run 等自动化流程推荐直接执行 node cli/remake.js hub:*，不读取这些连接文件。\n`);
         }
     } catch (error) {
         // Never print raw filesystem/JSON errors, which may include credential text.

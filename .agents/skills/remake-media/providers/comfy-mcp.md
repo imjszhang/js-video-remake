@@ -18,10 +18,10 @@
 
 ## Agent 环境差异
 
-- **工具名。** Hub 的项目连接名使用 `comfy-hub`；客户端可能加自己的前缀。Cursor 按当前动态工具列表调用；Claude Code 使用实际出现的 `mcp__<server>__<tool>`；Codex 在可用工具中查找对应操作。先检查当前 `tools/list`，按该连接的实际 schema 调用，不从直连工具名推测 Hub 的参数。当前环境没有对应 MCP 连接时说明缺失并停下。
-- **直接客户端注册。** 配置 `hubUrl` / `hubTokenFile` 后运行 `node scripts/configure-mcp-hub.mjs`，按项目设置生成 `.codex/config.toml`、`.mcp.json`、`.cursor/mcp.json`，服务名为 `comfy-hub`，再重开直接使用的客户端。脚本支持 `--workspace DIR`、`--url HTTP_MCP_URL`、`--token-file PATH`；不改全局配置、不连接 Hub，任何非本脚本生成的非空 Codex TOML 都会保留并报错，需手动合并。令牌和连接文件必须在项目内、已被 Git 忽略且不是符号链接；连接文件含设备令牌，以 `0600` 权限保存。Hub 连接使用 Streamable HTTP 与 `Authorization: Bearer <设备令牌>`，不打印令牌。原有直连仍可本地 stdio 注册，例如 Claude Code：`claude mcp add comfy-mcp --scope local -e COMFYUI_URL=<…> -- <comfy-mcp 可执行文件>`。本机路径和地址不写进仓库。
-- **agent:run。** 在本机 `agent-runtime.json` 顶层设置 `"mcp": { "projectHub": true }` 后，Codex、Claude Code、DeepSeek Harness 任务仅从项目 `media.video.hubUrl` / `hubTokenFile` 加载 `comfy-hub`；不读取上述客户端文件，不继承全局 MCP，无需先运行注册脚本。默认 `false`，`contextMode: project` 本身不启用 MCP。`read-only` 任务只有 9 个查询工具，其他权限最多 17 个，均受既有设备令牌限制。`agent:plan` 不读令牌、不连接 Hub；`agent:doctor` / `agent:run` 会检查令牌和远端状态。执行方式与凭据边界见 [Agent 执行](../../../../docs/agent-runtime.md#在-agent-任务中使用-mcp-hub)。
-- **需确认的操作。** `install_node`、`confirm_spend` 等需要用户确认的操作，即使当前环境没有弹出确认，也先问用户。
+- **统一 CLI 入口（推荐，所有客户端通用）。** 只要配置了 `media.video.hubUrl` / `hubTokenFile`，任何会话（包括 Antigravity、Codex、Claude Code、DeepSeek Harness、`agent:run` 以及终端会话）都可以直接运行 `node cli/remake.js hub:*` 命令操作 Comfy Hub，由程序读取 `0600` 设备令牌与出片代理，无需配置 `.mcp.json` / `.codex/config.toml` / `.cursor/mcp.json`。
+- **agent:run。** 已弃用 `agent-runtime.json` 的 `mcp.projectHub` MCP 注入，不再向子进程写入 `comfy-hub` 连接或放宽 Codex 信任级别；所有 `agent:run` 目标统一通过 `node cli/remake.js hub:*` 访问 Hub（详情见 [Agent 执行](../../../../docs/agent-runtime.md#在-agent-任务中使用-comfy-hub)）。
+- **MCP 工具直调（手动客户端兼容）。** 如果用户在手动打开的桌面或终端会话中自行挂载了 `comfy-hub` MCP（如通过 `node scripts/configure-mcp-hub.mjs` 生成私有 `.codex/config.toml`、`.mcp.json`、`.cursor/mcp.json`）或旧直连 stdio `comfy-mcp`，也可直接调用对应 MCP 工具；先检查 `tools/list`，按实际 schema 调用。当前环境既无 Hub CLI 配置又无 Comfy MCP 连接时说明缺失并停下。原有直连仍可本地 stdio 注册，例如 Claude Code：`claude mcp add comfy-mcp --scope local -e COMFYUI_URL=<…> -- <comfy-mcp 可执行文件>`。本机路径和地址不写进仓库。
+- **需确认的操作。** `install_node`、`confirm_spend`（对应 `hub:run --confirm-spend`）等需要用户确认的操作，即使当前环境没有弹出确认，也先问用户。
 
 ## 路由
 
@@ -45,20 +45,27 @@
 
 Hub 的文件位于服务端。客户端的 `workflow_path` 或 `out_dir` 不能交给 Hub，Hub 返回的素材 ID 也不是本地路径。
 
-1. 将本机工作流、图片、音频和参考片上传到 Hub，取得返回的 `id`（素材 ID）。JSON 工作流的素材 ID 即 `workflow_id`；直接调用 `fetch_template(name=...)` 也可得到当前设备专属的 `workflow_id`。小文件可用 `put_asset(filename=..., content_base64=...)`，上限 8 MiB；大文件走 Hub 素材 HTTP 接口，上限 512 MiB。
-2. 工作流用 `validate_workflow(workflow_id=...)` 检查，必要时用 `list_workflow_slots`、`set_workflow_slot` 修改。槽位覆盖使用 `{"address":"6.text","value":"..."}`，修改会返回新的 `workflow_id`，原素材保留。参考文件先通过 `upload_file(asset_ids=[...])` 传入远端 ComfyUI，再把返回的远端文件名填入工作流或模板参数。
-3. 调用 `run_workflow(workflow_id=..., request_id=...)` 或 `run_template(name=..., params=..., request_id=...)`。Hub 已固定异步提交，不传 `wait`。为一次逻辑生成保留一个唯一 `request_id`，重试同一提交时复用，不换 ID 重提。用户点名出图时，`generate_image(prompt=..., request_id=...)` 使用同样的任务流程。
-4. 保存返回的 `task.id`。使用 `job(task_id=..., action="status")` 查询；`action="wait"` 每次最多等 15 秒。`task.prompt_id` 用于远端核对，Hub 的 `job` / `fetch_outputs` 接受的是 `task_id`。若提交为 `uncertain`，保留任务信息，先核对远端队列，不重复生成。
-5. 用 `fetch_outputs(task_id=...)` 取回结果到 Hub，得到 `assets` 与每项的 `download_path`。用同一设备令牌下载到当前项目所在设备；不要给任意第三方 URL 转发令牌。确认文件实际存在、格式正确，再落地。
+1. 将本机工作流、图片、音频和参考片上传到 Hub，取得返回的 `id`（素材 ID）。推荐直接用 `node cli/remake.js hub:upload <本地文件> --to-comfy` 一步上传到 Hub 并传入远端 ComfyUI input，拿到 Hub `asset.id` 与 Comfy 远端文件名；也可通过 `hub:template <模板名> --fetch` 直接提取当前设备专属 `workflow_id`。
+2. 工作流用 `hub:workflow <workflow_id>` 校验，用 `--slots` / `--notes` 查看槽位和注释，必要时用 `--address 6.text --value "..."` 或 `--patch-file <slots.json>` 修改（支持 `--validate` 在修改后立即校验），每次修改返回新的 `workflow_id`，原素材保留。
+3. 提交生成使用 `node cli/remake.js hub:run`：`--workflow-id <id>`（对应 `run_workflow`）、`--template <name> --params <params.json>`（对应 `run_template`）或 `--prompt <文本>`（对应 `generate_image`）。命令固定异步提交；省略 `--request-id` 时会自动生成并回显，重试同一提交时必须复用同一 `--request-id`。CLI 会自动拦截 `api_minimax_h3_*`、H3 Max、未经 `--allow-api` 授权的 `api_*` 模板，以及针对 H3 传入 `--confirm-spend`。
+4. 保存返回的 `task_id`。使用 `node cli/remake.js hub:job <task_id>` 查询，或加 `--wait` 轮询直到完成/失败/超时。若提交或轮询返回 `uncertain`（工具退出码非 0 且错误码 `HUB_UNCERTAIN`），保留输出的 `task_id` 与 `request_id`，先核对远端队列，不更换 `request_id` 重提。
+5. 用 `node cli/remake.js hub:outputs <task_id> --out ./result.mp4`（单文件）或 `--out-dir <目录>` 取回结果到本地，CLI 会自动按服务端返回的 `sha256` 校验文件内容且拒绝覆盖已有文件；也可单独用 `hub:download <asset-id> --out <本地文件> --sha256 <sha256>` 或兼容脚本 `node scripts/mcp-hub-files.js`。确认文件实际存在、格式正确，再落地。
 
-文件传输使用项目脚本，默认读取 `hubUrl` / `hubTokenFile`，并走出片任务的代理，不会调用生成工具：
+常用 `hub:*` 命令示例（均读取项目 `media.video` 设置及代理，不打印或泄露令牌）：
 
 ```bash
-node scripts/mcp-hub-files.js upload ./reference.png
-node scripts/mcp-hub-files.js download <asset-id> --out ./result.mp4 --sha256 <返回的sha256>
+node cli/remake.js hub:info
+node cli/remake.js hub:templates --query "MiniMax H3" --type video
+node cli/remake.js hub:template video_minimax_h3_r2v --fetch
+node cli/remake.js hub:upload ./reference.png --to-comfy
+node cli/remake.js hub:workflow <workflow_id> --slots
+node cli/remake.js hub:workflow <workflow_id> --address 6.text --value "..." --validate
+node cli/remake.js hub:run --workflow-id <workflow_id> --request-id shot-01
+node cli/remake.js hub:job <task_id> --wait
+node cli/remake.js hub:outputs <task_id> --out ./result.mp4
 ```
 
-上传返回的素材 ID 用于步骤 1–2；下载 ID 来自步骤 5 的 `assets`。推荐始终提供返回的 `sha256`；响应没有文件长度时必须提供，校验失败不会保存文件。下载目录须已存在，已有文件不会覆盖。可用 `--workspace DIR`、`--url HTTP_MCP_URL`、`--token-file PATH` 覆盖连接；密钥从 `0600` 权限的普通文件读取，不用符号链接，也不把值写入命令。
+兼容脚本 `node scripts/mcp-hub-files.js upload / download` 继续可用，推荐始终提供 `sha256`，校验失败不会保存文件，已有目标文件不会覆盖。
 
 ## 直连出片（兼容）
 

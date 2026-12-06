@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { assertProductionTitle, createProductionIdentity } from './production-identity.js';
 import * as runtime from 'js-agent-runtime';
-import { loadAgentConfig, selectAgentTarget, agentStorageRoot, resolveTargetMcp } from './agent-config.js';
+import { loadAgentConfig, selectAgentTarget, agentStorageRoot } from './agent-config.js';
 import { combineAgent } from './template-agent-selection.js';
 import { readTemplateProviders } from './template-providers.js';
 import { readCatalog, findProduction, findReference } from './catalog.js';
@@ -13,14 +13,11 @@ import { startProduction } from './start.js';
 import { assertSlug } from './schema.js';
 import { appError } from './errors.js';
 import { agentApiKeyEnv, agentCredentialEnvironment } from './agent-credentials.js';
-import { planAgentHub, loadAgentHub, AGENT_HUB_TOKEN_REF } from './agent-hub.js';
-import { startHubRelay } from './hub-relay.js';
 import { codexHttpProxy } from './codex-launch.js';
-import { httpFetch } from './http.js';
 import { MEDIA_TASKS, getProvider, mediaProxy } from './media/config.js';
 import { createActivityWriter } from './agent-activity.js';
 
-const codexWrapper = fileURLToPath(new URL('./codex-trust-wrapper.mjs', import.meta.url));
+const codexWrapper = fileURLToPath(new URL('./codex-proxy-wrapper.mjs', import.meta.url));
 
 const ACTIVE = new Set(['preparing', 'running']);
 const MAX_INPUT_BYTES = 256 * 1024;
@@ -96,7 +93,7 @@ function timeout(value, fallback) {
 const MEDIA_LABELS = { image: '出图', video: '出片', speech: '语音合成', transcribe: '转写' };
 
 // Names and invocation routes only. Settings can contain key paths and service addresses.
-function mediaAuthorization(config, hubReady) {
+function mediaAuthorization(config) {
     const media = config.media;
     if (!media || typeof media !== 'object') return '';
     const lines = MEDIA_TASKS.flatMap((task) => {
@@ -107,9 +104,7 @@ function mediaAuthorization(config, hubReady) {
         catch { return []; }
         const route = provider.execution === 'program'
             ? `执行 node cli/remake.js media:${task}，由项目读取本机配置和密钥`
-            : task === 'video' && hubReady
-                ? '使用本次已加载的 comfy-hub MCP，不要读取令牌或客户端配置'
-                : '按 remake-media 技能中该 provider 的指南使用当前会话已有工具';
+            : '按 remake-media 技能中该 provider 的指南使用当前会话已有工具；已配置 Hub 时可执行 node cli/remake.js hub:*';
         return [`- ${MEDIA_LABELS[task]} ${selected.provider}（${provider.execution}）：${route}`];
     });
     if (!lines.length) return '';
@@ -289,17 +284,12 @@ function unfinishedHint(record) {
     return ` 项目文件已保留。用 agent:run --continue ${record.id} 接着做；要按新要求改结果，再加上 --instruction。`;
 }
 
-function hubFetch(config, deps) {
-    return httpFetch(mediaProxy(config, 'video'), deps.fetchImpl);
-}
-
-function executionForRun(execution, { url, executable } = {}) {
+function executionForRun(execution, executable) {
     const request = execution.request;
-    const target = executable ? { ...request.target, harness: { ...request.target.harness, executable } } : request.target;
+    const target = { ...request.target, harness: { ...request.target.harness, executable } };
     return runtime.plan({
         runId: request.runId, workspace: request.workspace, prompt: request.prompt, target,
         timeoutMs: request.timeoutMs, stateDir: execution.stateDir,
-        ...(request.mcpServers ? { mcpServers: request.mcpServers.map((server, index) => index === 0 && url ? { ...server, url } : server) } : {}),
     });
 }
 
@@ -315,17 +305,15 @@ async function resolveRunTarget(config, settings, options) {
     return {
         target: combineAgent(config, settings, { target: options.target, providerTarget: options.providerTarget, model: options.model }),
         enabled: true,
-        ...(base.mcp ? { mcp: base.mcp } : {}),
     };
 }
 
 async function buildPlan(config, options, runId = 'preview') {
     options = await prepareRunOptions(config, options);
     const settings = await loadAgentConfig(config, { configPath: options.agentConfig });
-    const { target, enabled, mcp: targetMcp } = await resolveRunTarget(config, settings, options);
+    const { target, enabled } = await resolveRunTarget(config, settings, options);
     const root = await fs.realpath(config.workspace);
-    const hubPlan = await planAgentHub(config, resolveTargetMcp(settings, targetMcp), target);
-    const privateFiles = [settings.configPath, hubPlan?.tokenFile || config.media?.video?.settings?.hubTokenFile];
+    const privateFiles = [settings.configPath, config.media?.video?.settings?.hubTokenFile];
     if ((options.instruction !== undefined) === (options.instructionFile !== undefined)) {
         throw appError('INVALID_INPUT', '请指定 --instruction 或 --instruction-file，二选一。');
     }
@@ -383,6 +371,8 @@ async function buildPlan(config, options, runId = 'preview') {
     if ([...files.values()].reduce((sum, file) => sum + file.bytes, Buffer.byteLength(instruction)) > MAX_CONTEXT_BYTES) {
         throw appError('INVALID_INPUT', 'Agent 文本上下文总计不能超过 1 MiB。');
     }
+    const hubConfigured = config.media?.video?.provider === 'comfy-mcp'
+        && Boolean(config.media.video.settings?.hubUrl && config.media.video.settings?.hubTokenFile);
     const engine = normalizeVideoEngine(options.engine);
     const prompt = [
         '你正在 video-remake 项目中执行用户交给你的任务。工作目录是实际项目根目录。',
@@ -390,13 +380,13 @@ async function buildPlan(config, options, runId = 'preview') {
         '参考原片通过 SOURCE.json 指针读取；不要复制原片。成片和对比片使用本机 HyperFrames。',
         '保留已有制作、草稿和交付版本；不因执行成功自动定稿、发布或发送消息。',
         '如缺少工具、素材或证据，请明确报告。完成时说明修改、验证结果和未完成事项。',
-        hubPlan ? '本次运行已加载项目 comfy-hub MCP 服务，连接由运行器提供。通过该服务操作 ComfyUI，沿用项目设备令牌的服务与权限限制。不要读取或输出令牌及客户端私有配置；Hub 文件上传和下载可用 node scripts/mcp-hub-files.js，它会读取项目 Hub 设置，并使用出片任务的代理。' : '',
+        hubConfigured ? '如需操作项目 Comfy Hub，请直接执行 node cli/remake.js hub:* 命令（如 hub:info、hub:templates、hub:workflow、hub:upload、hub:run、hub:job、hub:outputs、hub:download），由项目读取设备令牌和出片代理，并在程序内执行安全校验；不要读取或输出令牌及客户端私有配置。' : '',
         production ? `本次制作: ${production}` : '',
         options.productionTitle ? `制作名称: ${options.productionTitle}` : '',
         options.pendingProduction ? '以上编号仅用于预览，尚未创建或保留；实际运行时返回正式制作编号。' : '',
         production ? checkpointPrompt(production, timeout(options.timeoutMs, settings.timeoutMs), referenceId, Boolean(options.pendingProduction), engine) : '',
         ...[...files.values()].map(file => `\n--- 项目输入 ${file.path} (sha256:${file.sha256}) ---\n${file.content}\n--- 输入结束 ---`),
-        mediaAuthorization(config, Boolean(hubPlan)),
+        mediaAuthorization(config),
         `\n用户任务:\n${instruction.trim()}`,
     ].filter(Boolean).join('\n');
     if (/mcp_hub_[A-Za-z0-9_-]{32,128}/u.test(prompt)) {
@@ -408,9 +398,7 @@ async function buildPlan(config, options, runId = 'preview') {
     }
     let execution;
     try {
-        execution = runtime.plan({ runId, workspace: root, prompt, target, timeoutMs,
-            ...(hubPlan ? { mcpServers: [hubPlan.server] } : {}),
-        });
+        execution = runtime.plan({ runId, workspace: root, prompt, target, timeoutMs });
     } catch (error) { throw appError('CONFIG_INVALID', error.message); }
     // Validate storage without creating it, including for a dry plan.
     const storageRoot = agentStorageRoot({ ...config, workspace: root });
@@ -421,7 +409,7 @@ async function buildPlan(config, options, runId = 'preview') {
         continuedFrom: options.continuedFrom || null, target, enabled,
         configPath: settings.configPath, storageRoot, instruction,
         inputs: [...files.values()].map(({ content, ...input }) => input), execution,
-        ...(hubPlan ? { hubPlan } : {}),
+        ...(settings.warnings ? { warnings: settings.warnings } : {}),
     };
 }
 
@@ -523,7 +511,6 @@ async function runAgent(config, options, deps) {
     const save = () => writeJson(path.join(runDir, 'run.json'), redactor.value(record));
     let timer;
     let created = false;
-    let relay;
     try {
         await fs.mkdir(runDir, { mode: 0o700 });
         created = true;
@@ -540,16 +527,8 @@ async function runAgent(config, options, deps) {
             });
         }, 100);
         timer.unref();
-        const hub = await loadAgentHub(task.hubPlan, { fetchImpl: hubFetch(config, deps), signal: controller.signal });
-        const videoProxy = mediaProxy(config, 'video');
-        if (hub && typeof videoProxy === 'string' && videoProxy.startsWith('socks5:')) relay = await startHubRelay({ proxy: videoProxy, upstream: hub.server.url, signal: controller.signal });
         const codexBin = task.target.harness.adapter === 'codex' ? task.target.harness.executable : '';
-        let execution = task.execution;
-        if (relay || codexBin) execution = executionForRun(task.execution, { url: relay?.url, executable: codexBin ? codexWrapper : undefined });
-        if (hub) {
-            redactor.add(hub.token);
-            record.mcp = hub.summary;
-        }
+        const execution = codexBin ? executionForRun(task.execution, codexWrapper) : task.execution;
         const childEnv = operationalEnv(env);
         if (codexBin && !childEnv.HTTPS_PROXY && !childEnv.https_proxy) {
             const imageProxy = mediaProxy(config, 'image');
@@ -567,7 +546,7 @@ async function runAgent(config, options, deps) {
         record.execution = await runtime.run(execution, {
             signal: controller.signal, runDir: path.join(runDir, 'runtime'),
             env: childEnv,
-            resolveCredential: ref => hub && ref === AGENT_HUB_TOKEN_REF ? hub.token : env[ref],
+            resolveCredential: ref => env[ref],
             onEvent: event => {
                 const safe = redactor.value(event);
                 if (safe.type === 'message' && typeof safe.data?.text === 'string') {
@@ -588,7 +567,6 @@ async function runAgent(config, options, deps) {
         await save();
     } finally {
         clearInterval(timer);
-        await relay?.close();
         deps.signal?.removeEventListener('abort', abort);
         process.removeListener('SIGINT', abort);
         process.removeListener('SIGTERM', abort);
@@ -633,17 +611,15 @@ export async function executeAgent(config, action, options = {}, deps = {}) {
     }
     if (action === 'plan') {
         const opened = await ensureRunProduction(config, options, { write: false });
-        return { command: 'agent:plan', plan: await buildPlan(config, opened) };
+        const plan = await buildPlan(config, opened);
+        return { command: 'agent:plan', plan, ...(plan.warnings ? { warnings: plan.warnings } : {}) };
     }
     if (action === 'run') return runAgent(config, options, deps);
     if (action === 'doctor') {
         const settings = await loadAgentConfig(config, { configPath: options.agentConfig });
-        const { target, enabled, mcp: targetMcp } = selectAgentTarget(settings, options.target);
+        const { target, enabled } = selectAgentTarget(settings, options.target);
         const env = await agentCredentialEnvironment(config, target);
-        const hubPlan = await planAgentHub(config, resolveTargetMcp(settings, targetMcp), target);
-        const execution = runtime.plan({ runId: 'doctor', workspace: await fs.realpath(config.workspace), prompt: 'Check CLI metadata only.', target, timeoutMs: settings.timeoutMs,
-            ...(hubPlan ? { mcpServers: [hubPlan.server] } : {}),
-        });
+        const execution = runtime.plan({ runId: 'doctor', workspace: await fs.realpath(config.workspace), prompt: 'Check CLI metadata only.', target, timeoutMs: settings.timeoutMs });
         const readiness = await runtime.probe(execution, { checkExecutable: true, checkLogin: !!options.checkLogin, env: operationalEnv(env), signal: deps.signal });
         const apiKeyEnv = agentApiKeyEnv(target);
         if (apiKeyEnv) {
@@ -651,17 +627,10 @@ export async function executeAgent(config, action, options = {}, deps = {}) {
             readiness.checks.push({ name: 'credential', status: present ? 'passed' : 'failed', message: `${apiKeyEnv}: ${present ? '已设置' : '未设置'}` });
             readiness.ok &&= present;
         }
-        if (hubPlan) {
-            try {
-                const hub = await loadAgentHub(hubPlan, { fetchImpl: hubFetch(config, deps), signal: deps.signal });
-                readiness.checks.push({ name: 'mcp-hub', status: 'passed', message: `comfy-hub 已就绪，${hub.summary.tools} 个授权工具 / ComfyUI ${hub.summary.version || '可用'}` });
-                readiness.mcp = hub.summary;
-            } catch (error) {
-                readiness.checks.push({ name: 'mcp-hub', status: 'failed', message: error.message });
-                readiness.ok = false;
-            }
-        }
-        const data = { command: 'agent:doctor', target: target.name, enabled, readiness };
+        const data = {
+            command: 'agent:doctor', target: target.name, enabled, readiness,
+            ...(settings.warnings ? { warnings: settings.warnings } : {}),
+        };
         if (!readiness.ok) throw appError('AGENT_NOT_READY', 'Agent 检查未通过。', { data });
         return data;
     }

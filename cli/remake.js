@@ -24,6 +24,7 @@ import { studioProduction, timelineProduction } from '../src/studio.js';
 import { runDoctor } from '../src/doctor.js';
 import { appError } from '../src/errors.js';
 import { mediaDoctor, mediaPrepare, mediaImage, mediaVideo, mediaLand, mediaSpeech, mediaTranscribe } from '../src/media/index.js';
+import { executeHubCommand } from '../src/media/hub-commands.js';
 import { addVideoAsset, checkVideo, forkVideo, importVideo, listVideosCommand, newVideo, packVideo, renderVideo, unpackVideo, remixTemplate, getTemplatePromptScript, generateClonedTemplateVoice } from '../src/videos.js';
 import { adoptVideo } from '../src/template-adopt.js';
 import { listVoiceProfiles, saveVoiceProfile } from '../src/voice-profile.js';
@@ -219,6 +220,9 @@ export async function execute(parsed, env = process.env, deps = {}) {
             bottomStart: parsed.flags.bottomStart,
             duration: parsed.flags.duration,
         }));
+    }
+    if (parsed.command.startsWith('hub:')) {
+        return ok(await executeHubCommand(config, parsed, deps));
     }
     if (parsed.command.startsWith('media:')) {
         const action = parsed.command.slice('media:'.length);
