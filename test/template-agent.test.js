@@ -208,6 +208,26 @@ test('a supplied subtitle manuscript changes default captions with a new count a
     assert.deepEqual(JSON.parse(await fs.readFile(source)), originalRows);
 });
 
+test('template Agent options include antigravity targets and filter incompatible providers', async t => {
+    const f = await fixture(t);
+    const file = path.join(f.config.workspace, 'agent-runtime.json');
+    const settings = JSON.parse(await fs.readFile(file, 'utf8'));
+    settings.targets.push({
+        name: 'antigravity-local', enabled: true, mcp: { projectHub: false },
+        harness: { adapter: 'antigravity', executable: process.execPath, permission: 'workspace-write' },
+        backend: { auth: 'agy-login', model: 'gemini-4-neon-high' },
+    });
+    await fs.writeFile(file, JSON.stringify(settings));
+    const options = await templateAgentOptions(f.config);
+    const agyTarget = options.targets.find(item => item.name === 'antigravity-local');
+    assert.equal(agyTarget.harness, 'Antigravity CLI');
+    assert.equal(agyTarget.provider, 'Google / Antigravity');
+    const agyProvider = options.providers.find(item => item.id === 'antigravity-local');
+    assert.equal(agyProvider.protocol, null);
+    assert.deepEqual(agyProvider.compatibleTargets, ['antigravity-local']);
+    assert.deepEqual(options.providers.find(item => item.id === 'fixture').compatibleTargets, ['fixture']);
+});
+
 test('new manuscript cannot be declared complete without changing known default captions', async t => {
     const f = await fixture(t);
     const source = path.join(f.dir, 'src/data/captions.json');

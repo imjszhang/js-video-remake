@@ -19,6 +19,20 @@ test('agent console keeps commands and drops reasoning', () => {
     const lines = formatAgentConsole(text);
     assert.deepEqual(lines, ['$ Bash · node cli/remake.js video:fork demo', '正在写入场景']);
     assert.equal(lines.join('\n').includes('secret-value'), false);
+    const agyText = [
+        JSON.stringify({ type: 'started', data: {} }),
+        JSON.stringify({ type: 'message', data: { text: '正在', delta: '正在' } }),
+        JSON.stringify({ type: 'message', data: { text: '正在分析', delta: '分析' } }),
+        JSON.stringify({ type: 'tool', data: { toolName: 'read_file', tool: { AbsolutePath: 'src/index.js' } } }),
+        JSON.stringify({ type: 'message', data: { text: '正在分析完成', delta: '完成' } }),
+        JSON.stringify({ type: 'raw', data: { event: 'result', result: { status: 'SUCCESS', response: '全部完成' } } }),
+    ].join('\n');
+    assert.deepEqual(formatAgentConsole(agyText), ['Agent 已启动', '正在分析', '$ read_file · src/index.js', '全部完成']);
+    const streamingOnly = [
+        JSON.stringify({ type: 'message', data: { text: '第一段', delta: '第一段' } }),
+        JSON.stringify({ type: 'message', data: { text: '第一段继续', delta: '继续' } }),
+    ].join('\n');
+    assert.deepEqual(formatAgentConsole(streamingOnly), ['第一段继续']);
 });
 
 async function serve(t, executeAgent) {
@@ -55,10 +69,11 @@ test('agent target descriptions name the harness, service and model', () => {
         targets: [
             { name: 'codex-native', enabled: true, harness: { adapter: 'codex', executable: '/secret/codex' }, backend: { auth: 'chatgpt', model: 'gpt-6.1-sol' } },
             { name: 'claude-local', enabled: true, harness: { adapter: 'claude-code' }, backend: { auth: 'claude-config', model: 'configured' } },
+            { name: 'agy-local', enabled: true, harness: { adapter: 'antigravity' }, backend: { auth: 'agy-login', model: 'gemini-4-neon-high' } },
             { name: 'deepseek-flash', enabled: false, harness: { adapter: 'deepseek-harness' }, backend: { auth: 'api-key', provider: 'deepseek-local', model: 'deepseek-flash', baseURL: 'https://secret.example' } },
         ],
     });
-    assert.deepEqual(targets.map(item => item.label), ['Codex · ChatGPT 订阅 · gpt-6.1-sol', 'Claude Code · Claude 本机登录 · 客户端当前模型']);
+    assert.deepEqual(targets.map(item => item.label), ['Codex · ChatGPT 订阅 · gpt-6.1-sol', 'Claude Code · Claude 本机登录 · 客户端当前模型', 'Antigravity · Google 登录 · gemini-4-neon-high']);
     assert.equal(targets[0].default, true);
     assert.equal(JSON.stringify(targets).includes('/secret'), false);
     assert.equal(JSON.stringify(targets).includes('secret.example'), false);

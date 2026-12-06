@@ -67,6 +67,23 @@
         "apiKeyEnv": "OPENAI_API_KEY",
         "model": "gpt-6.1-sol"
       }
+    },
+    {
+      "name": "antigravity-local",
+      "enabled": false,
+      "mcp": {
+        "projectHub": false
+      },
+      "harness": {
+        "adapter": "antigravity",
+        "executable": "agy",
+        "permission": "workspace-write"
+      },
+      "backend": {
+        "auth": "agy-login",
+        "model": "gemini-4-neon-high",
+        "reasoningEffort": "high"
+      }
     }
   ]
 }

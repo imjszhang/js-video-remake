@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { agentStorageRoot, loadAgentConfig, selectAgentTarget } from '../src/agent-config.js';
+import { agentStorageRoot, loadAgentConfig, resolveTargetMcp, selectAgentTarget } from '../src/agent-config.js';
 
 function target(overrides = {}) {
     return {
@@ -57,11 +57,30 @@ test('MCP configuration is explicit and rejects unknown fields or non-boolean en
     for (const mcp of [null, [], 'true', { projectHub: 'true' }, { projectHub: 1 }, { projectHub: true, servers: [] }]) {
         await f.write({ schemaVersion: 1, targets: [target()], mcp });
         await assert.rejects(loadAgentConfig(f.config), isInvalid(/object|Unknown|boolean/));
+        await f.write({ schemaVersion: 1, targets: [target({ mcp })] });
+        await assert.rejects(loadAgentConfig(f.config), isInvalid(/object|Unknown|boolean/));
     }
     for (const mcp of [{}, { projectHub: false }, { projectHub: true }]) {
         await f.write({ schemaVersion: 1, targets: [target()], mcp });
         assert.deepEqual((await loadAgentConfig(f.config)).mcp, { projectHub: mcp.projectHub ?? false });
     }
+    await f.write({
+        schemaVersion: 1,
+        mcp: { projectHub: true },
+        targets: [
+            target(),
+            target({ name: 'antigravity-local', mcp: { projectHub: false }, harness: { adapter: 'antigravity', executable: 'agy', permission: 'workspace-write' }, backend: { auth: 'agy-login', model: 'gemini-4-neon-high' } }),
+        ],
+    });
+    const settings = await loadAgentConfig(f.config);
+    const inherited = selectAgentTarget(settings, 'codex-api');
+    assert.equal(inherited.target.mcp, undefined);
+    assert.equal(inherited.mcp, undefined);
+    assert.deepEqual(resolveTargetMcp(settings, inherited.mcp), { projectHub: true });
+    const overridden = selectAgentTarget(settings, 'antigravity-local');
+    assert.equal(overridden.target.mcp, undefined);
+    assert.deepEqual(overridden.mcp, { projectHub: false });
+    assert.deepEqual(resolveTargetMcp(settings, overridden.mcp), { projectHub: false });
 });
 
 test('explicit configuration path takes priority over environment and workspace defaults', async (t) => {
@@ -160,17 +179,23 @@ test('loads the checked-in example with every target disabled without looking up
     const env = { ...f.env };
     Object.defineProperty(env, 'OPENAI_API_KEY', { get() { throw new Error('credential lookup during configuration'); } });
     Object.defineProperty(env, 'DEEPSEEK_API_KEY', { get() { throw new Error('credential lookup during configuration'); } });
+    Object.defineProperty(env, 'GEMINI_API_KEY', { get() { throw new Error('credential lookup during configuration'); } });
     const settings = await loadAgentConfig(f.config, {
         configPath: new URL('../agent-runtime.example.json', import.meta.url).pathname,
         env,
     });
     assert.equal(settings.defaultTarget, 'deepseek-flash');
-    assert.ok(settings.targets.every(entry => path.isAbsolute(entry.harness.executable)));
-    assert.ok(settings.targets.every(entry => entry.harness.executable.includes(`${path.sep}node_modules${path.sep}.bin${path.sep}`)));
+    const managed = settings.targets.filter(entry => entry.name !== 'antigravity-local');
+    assert.ok(managed.every(entry => path.isAbsolute(entry.harness.executable)));
+    assert.ok(managed.every(entry => entry.harness.executable.includes(`${path.sep}node_modules${path.sep}.bin${path.sep}`)));
     assert.equal(selectAgentTarget(settings, 'codex-native').target.harness.adapter, 'codex');
     assert.equal(selectAgentTarget(settings, 'claude-local').target.harness.adapter, 'claude-code');
+    const antigravity = selectAgentTarget(settings, 'antigravity-local');
+    assert.equal(antigravity.target.harness.adapter, 'antigravity');
+    assert.equal(antigravity.target.harness.executable, 'agy');
+    assert.deepEqual(antigravity.mcp, { projectHub: false });
     assert.ok(settings.targets.every((entry) => entry.enabled === false));
-    assert.deepEqual(settings.targets.map((entry) => entry.name), ['codex-native', 'claude-local', 'deepseek-flash', 'codex-api']);
+    assert.deepEqual(settings.targets.map((entry) => entry.name), ['codex-native', 'claude-local', 'deepseek-flash', 'codex-api', 'antigravity-local']);
 });
 
 test('普通 DSH 目标保留显式命令或全局路径，兼容禁用的托管 DSH', async (t) => {

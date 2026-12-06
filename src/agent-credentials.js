@@ -4,12 +4,19 @@ import { parseEnv } from 'node:util';
 import { readTemplateProviders } from './template-providers.js';
 import { appError } from './errors.js';
 
+export function agentApiKeyEnv(target) {
+    const backend = target?.backend;
+    if (backend?.auth === 'api-key') return backend.apiKeyEnv;
+    if (backend?.auth === 'gemini-api-key') return backend.apiKeyEnv || 'GEMINI_API_KEY';
+    return null;
+}
+
 // Only run/doctor call this. Planning and config inspection never read secrets.
 // Import just the selected credential, not PATH, proxies, NODE_OPTIONS or other targets' keys.
 export async function agentCredentialEnvironment(config, target) {
     const env = config.env || process.env;
-    if (target.backend.auth !== 'api-key') return env;
-    const ref = target.backend.apiKeyEnv;
+    const ref = agentApiKeyEnv(target);
+    if (!ref) return env;
     const managed = (await readTemplateProviders(config)).find(item => item.keyRef === ref);
     if (managed) return { ...env, [ref]: managed.apiKey };
     if (env[ref] !== undefined) return env;

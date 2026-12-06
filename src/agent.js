@@ -5,14 +5,14 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { assertProductionTitle, createProductionIdentity } from './production-identity.js';
 import * as runtime from 'js-agent-runtime';
-import { loadAgentConfig, selectAgentTarget, agentStorageRoot } from './agent-config.js';
+import { loadAgentConfig, selectAgentTarget, agentStorageRoot, resolveTargetMcp } from './agent-config.js';
 import { combineAgent } from './template-agent-selection.js';
 import { readTemplateProviders } from './template-providers.js';
 import { readCatalog, findProduction, findReference } from './catalog.js';
 import { startProduction } from './start.js';
 import { assertSlug } from './schema.js';
 import { appError } from './errors.js';
-import { agentCredentialEnvironment } from './agent-credentials.js';
+import { agentApiKeyEnv, agentCredentialEnvironment } from './agent-credentials.js';
 import { planAgentHub, loadAgentHub, AGENT_HUB_TOKEN_REF } from './agent-hub.js';
 import { startHubRelay } from './hub-relay.js';
 import { codexHttpProxy } from './codex-launch.js';
@@ -25,6 +25,7 @@ const codexWrapper = fileURLToPath(new URL('./codex-trust-wrapper.mjs', import.m
 const ACTIVE = new Set(['preparing', 'running']);
 const MAX_INPUT_BYTES = 256 * 1024;
 const MAX_CONTEXT_BYTES = 1024 * 1024;
+const ANTIGRAVITY_PROMPT_MAX_BYTES = 100_000;
 const STREAMS = { stdout: 'stdout.log', stderr: 'stderr.log', events: 'events.jsonl' };
 
 function identifier(value) {
@@ -66,7 +67,7 @@ async function inputFile(root, relative, optional = false, privateFiles = []) {
     const parts = typeof relative === 'string' ? relative.toLowerCase().split(/[\\/]/) : [];
     const resolved = typeof relative === 'string' ? path.resolve(root, relative) : '';
     if (typeof relative !== 'string' || parts.some(part =>
-        /^\.env(?:\.|$)/i.test(part) || ['.git', 'node_modules', '.secrets', '.mcp', '.mcp.json', '.codex', '.codexconfig', '.cursor', '.claude', 'auth.json', 'credentials.json', 'agent-runtime.json', 'video-remake.json'].includes(part))
+        /^\.env(?:\.|$)/i.test(part) || ['.git', 'node_modules', '.secrets', '.mcp', '.mcp.json', '.codex', '.codexconfig', '.cursor', '.claude', '.gemini', 'auth.json', 'credentials.json', 'agent-runtime.json', 'video-remake.json'].includes(part))
         || privateFiles.some(file => file && resolved.toLowerCase() === path.resolve(root, file).toLowerCase())) {
         throw appError('INVALID_INPUT', '不能将凭据、本机配置或依赖目录作为 Agent 输入。');
     }
@@ -308,17 +309,22 @@ function operationalEnv(env) {
 }
 
 async function resolveRunTarget(config, settings, options) {
-    if (!options.providerTarget && !options.model) return selectAgentTarget(settings, options.target);
+    const base = selectAgentTarget(settings, options.target, { requireEnabled: Boolean(options.providerTarget || options.model) });
+    if (!options.providerTarget && !options.model) return base;
     settings.providers = await readTemplateProviders(config);
-    return { target: combineAgent(config, settings, { target: options.target, providerTarget: options.providerTarget, model: options.model }), enabled: true };
+    return {
+        target: combineAgent(config, settings, { target: options.target, providerTarget: options.providerTarget, model: options.model }),
+        enabled: true,
+        ...(base.mcp ? { mcp: base.mcp } : {}),
+    };
 }
 
 async function buildPlan(config, options, runId = 'preview') {
     options = await prepareRunOptions(config, options);
     const settings = await loadAgentConfig(config, { configPath: options.agentConfig });
-    const { target, enabled } = await resolveRunTarget(config, settings, options);
+    const { target, enabled, mcp: targetMcp } = await resolveRunTarget(config, settings, options);
     const root = await fs.realpath(config.workspace);
-    const hubPlan = await planAgentHub(config, settings.mcp, target);
+    const hubPlan = await planAgentHub(config, resolveTargetMcp(settings, targetMcp), target);
     const privateFiles = [settings.configPath, hubPlan?.tokenFile || config.media?.video?.settings?.hubTokenFile];
     if ((options.instruction !== undefined) === (options.instructionFile !== undefined)) {
         throw appError('INVALID_INPUT', '请指定 --instruction 或 --instruction-file，二选一。');
@@ -397,6 +403,9 @@ async function buildPlan(config, options, runId = 'preview') {
         throw appError('INVALID_INPUT', 'Agent 任务或输入中包含 Hub 设备令牌，请移除凭据后重试。');
     }
     const timeoutMs = timeout(options.timeoutMs, settings.timeoutMs);
+    if (target.harness.adapter === 'antigravity' && Buffer.byteLength(prompt) > ANTIGRAVITY_PROMPT_MAX_BYTES) {
+        throw appError('INVALID_INPUT', `Antigravity CLI 单次提示词不能超过 ${ANTIGRAVITY_PROMPT_MAX_BYTES} 字节；请精简指令或减少 --input / --skill 文件。`);
+    }
     let execution;
     try {
         execution = runtime.plan({ runId, workspace: root, prompt, target, timeoutMs,
@@ -487,10 +496,11 @@ async function runAgent(config, options, deps) {
     const env = await agentCredentialEnvironment(config, task.target);
     const redactor = runtime.createRedactor(Object.values(operationalEnv(env))
         .filter(value => /:\/\/[^\s/]+:[^\s/]+@/u.test(value)));
-    if (task.target.backend.auth === 'api-key') {
-        const key = env[task.target.backend.apiKeyEnv];
+    const apiKeyEnv = agentApiKeyEnv(task.target);
+    if (apiKeyEnv) {
+        const key = env[apiKeyEnv];
         if (typeof key !== 'string' || !key.trim() || key.includes('\0')) {
-            throw appError('CONFIG_INVALID', `缺少环境变量: ${task.target.backend.apiKeyEnv}`);
+            throw appError('CONFIG_INVALID', `缺少环境变量: ${apiKeyEnv}`);
         }
         redactor.add(key);
     }
@@ -628,16 +638,17 @@ export async function executeAgent(config, action, options = {}, deps = {}) {
     if (action === 'run') return runAgent(config, options, deps);
     if (action === 'doctor') {
         const settings = await loadAgentConfig(config, { configPath: options.agentConfig });
-        const { target, enabled } = selectAgentTarget(settings, options.target);
+        const { target, enabled, mcp: targetMcp } = selectAgentTarget(settings, options.target);
         const env = await agentCredentialEnvironment(config, target);
-        const hubPlan = await planAgentHub(config, settings.mcp, target);
+        const hubPlan = await planAgentHub(config, resolveTargetMcp(settings, targetMcp), target);
         const execution = runtime.plan({ runId: 'doctor', workspace: await fs.realpath(config.workspace), prompt: 'Check CLI metadata only.', target, timeoutMs: settings.timeoutMs,
             ...(hubPlan ? { mcpServers: [hubPlan.server] } : {}),
         });
         const readiness = await runtime.probe(execution, { checkExecutable: true, checkLogin: !!options.checkLogin, env: operationalEnv(env), signal: deps.signal });
-        if (target.backend.auth === 'api-key') {
-            const present = typeof env[target.backend.apiKeyEnv] === 'string' && !!env[target.backend.apiKeyEnv].trim();
-            readiness.checks.push({ name: 'credential', status: present ? 'passed' : 'failed', message: `${target.backend.apiKeyEnv}: ${present ? '已设置' : '未设置'}` });
+        const apiKeyEnv = agentApiKeyEnv(target);
+        if (apiKeyEnv) {
+            const present = typeof env[apiKeyEnv] === 'string' && !!env[apiKeyEnv].trim();
+            readiness.checks.push({ name: 'credential', status: present ? 'passed' : 'failed', message: `${apiKeyEnv}: ${present ? '已设置' : '未设置'}` });
             readiness.ok &&= present;
         }
         if (hubPlan) {

@@ -4,6 +4,7 @@ const HARNESS_NAMES = {
     'deepseek-harness': 'DeepSeek Harness',
     'cursor-agent': 'Cursor Agent',
     opencode: 'OpenCode',
+    antigravity: 'Antigravity CLI',
 };
 
 /** 展示真实 Harness 与模型，配置键仅用于提交请求。 */

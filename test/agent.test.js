@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { main } from '../cli/remake.js';
 import { executeAgent } from '../src/agent.js';
+import { formatAgentConsole } from '../src/agent-console.js';
 import { agentCredentialEnvironment } from '../src/agent-credentials.js';
 
 const fixtureSource = fileURLToPath(new URL('./fixtures/fake-agent.js', import.meta.url));
@@ -648,4 +649,77 @@ test('CLI requires log run IDs and handles check-login as a boolean', async (t) 
     const invalid = await cli(config, ['agent:doctor', '--check-login=maybe']);
     assert.equal(invalid.code, 1);
     assert.equal(invalid.result.error.code, 'INVALID_INPUT');
+});
+
+test('antigravity targets support agy-login, gemini-api-key redaction, .gemini block and 100KB prompt limit', async (t) => {
+    const { root, workspace, config } = await fixture(t);
+    const geminiSecret = 'gemini-private-key-88412';
+    const agyExe = path.join(root, 'fake-agy.mjs');
+    await fs.writeFile(agyExe, `#!${process.execPath}
+import fs from 'node:fs';
+const args = process.argv.slice(2);
+if (args.includes('--version')) { process.stdout.write('1.5.20\\n'); process.exit(0); }
+const key = process.env.GEMINI_API_KEY || '';
+const settingsPath = args[args.indexOf('--settings') + 1];
+const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+const prompt = args[args.indexOf('--print') + 1];
+const emit = value => process.stdout.write(JSON.stringify(value) + '\\n');
+emit({ event: 'init', conversation_id: 'agy-conv-1', init: { cwd: process.cwd(), model: 'gemini-4-neon-high' } });
+emit({ event: 'step_update', conversation_id: 'agy-conv-1', step_update: { conversation_id: 'agy-conv-1', step_type: 'agent_response', text_delta: '开始读取' } });
+emit({ event: 'step_update', conversation_id: 'agy-conv-1', step_update: { conversation_id: 'agy-conv-1', step_type: 'tool', tool_name: 'read_file', tool_info: { AbsolutePath: 'README.md' } } });
+emit({ event: 'step_update', conversation_id: 'agy-conv-1', step_update: { conversation_id: 'agy-conv-1', step_type: 'agent_response', text_delta: '正在整理 ' } });
+emit({ event: 'step_update', conversation_id: 'agy-conv-1', step_update: { conversation_id: 'agy-conv-1', step_type: 'agent_response', text_delta: '结果' } });
+process.stderr.write('diag ' + key + '\\n');
+emit({ event: 'result', conversation_id: 'agy-conv-1', result: { conversation_id: 'agy-conv-1', status: 'SUCCESS', response: 'ok ' + settings.toolPermission + ' ' + key + ' :: ' + prompt.slice(0, 20), usage: { input_tokens: 10, output_tokens: 4, thinking_tokens: 2, cache_read_tokens: 1 } } });
+`, { mode: 0o755 });
+    await fs.writeFile(path.join(workspace, 'agent-runtime.json'), JSON.stringify({
+        schemaVersion: 1,
+        defaultTarget: 'agy-login',
+        timeoutMs: 5000,
+        targets: [
+            {
+                name: 'agy-login', enabled: true,
+                harness: { adapter: 'antigravity', executable: agyExe, permission: 'workspace-write' },
+                backend: { auth: 'agy-login', model: 'gemini-4-neon-high', reasoningEffort: 'high' },
+            },
+            {
+                name: 'agy-api', enabled: true,
+                harness: { adapter: 'antigravity', executable: agyExe, permission: 'workspace-write' },
+                backend: { auth: 'gemini-api-key', model: 'gemini-4-neon-high' },
+            },
+        ],
+    }));
+    await fs.mkdir(path.join(workspace, '.gemini'), { recursive: true });
+    await fs.writeFile(path.join(workspace, '.gemini/hooks.json'), '{}');
+    await assert.rejects(executeAgent(config, 'plan', { instruction, inputs: ['.gemini/hooks.json'] }), { code: 'INVALID_INPUT' });
+    await assert.rejects(executeAgent(config, 'plan', { instruction: 'a'.repeat(100_001) }), { code: 'INVALID_INPUT', message: /100000/ });
+
+    const loginDoctor = await executeAgent(config, 'doctor', { target: 'agy-login', checkLogin: true });
+    assert.equal(loginDoctor.readiness.ok, true);
+    assert.ok(loginDoctor.readiness.checks.some(check => check.name === 'login' && check.status === 'skipped'));
+    const loginRun = await executeAgent(config, 'run', { target: 'agy-login', instruction });
+    assert.equal(loginRun.run.status, 'completed');
+    assert.equal(loginRun.run.execution.responseModel, 'gemini-4-neon-high');
+    assert.equal(loginRun.run.execution.usage.reasoningTokens, 2);
+    assert.match(loginRun.run.execution.text, /proceed-in-sandbox/);
+    const loginEvents = await executeAgent(config, 'logs', { runId: loginRun.run.id, stream: 'events' });
+    assert.deepEqual(formatAgentConsole(loginEvents.text), [
+        'Agent 已启动',
+        '开始读取',
+        '$ read_file · README.md',
+        'ok proceed-in-sandbox  :: 你正在 video-remake 项目中',
+    ]);
+
+    await assert.rejects(executeAgent(config, 'doctor', { target: 'agy-api' }), { code: 'AGENT_NOT_READY' });
+    await fs.writeFile(path.join(workspace, '.env.agent.local'), `GEMINI_API_KEY="${geminiSecret}"\n`, { mode: 0o600 });
+    const apiDoctor = await executeAgent(config, 'doctor', { target: 'agy-api' });
+    assert.equal(apiDoctor.readiness.ok, true);
+    assert.ok(apiDoctor.readiness.checks.some(check => check.name === 'credential' && check.status === 'passed' && check.message.includes('GEMINI_API_KEY')));
+    const apiRun = await executeAgent(config, 'run', { target: 'agy-api', instruction });
+    assert.equal(apiRun.run.status, 'completed');
+    assert.equal(JSON.stringify(apiRun).includes(geminiSecret), false);
+    for (const file of ['run.json', 'task.json', 'runtime/stdout.log', 'runtime/stderr.log', 'runtime/events.jsonl']) {
+        const text = await fs.readFile(path.join(apiRun.run.runDir, file), 'utf8');
+        assert.equal(text.includes(geminiSecret), false, `${file} must redact GEMINI_API_KEY`);
+    }
 });

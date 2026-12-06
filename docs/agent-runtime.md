@@ -16,7 +16,7 @@
 
 macOS 方法复刻使用 `restricted-filesystem` 隔离模式时，DSH 目标应设为 `"executable": "managed"`，使用经过隔离与图像工具验证的项目版本。普通 Agent 运行可以另建一个目标，显式指定全局 DSH 的绝对路径；隔离模式拒绝外部版本，不会自动切换执行器或降级隔离。旧配置中的 DSH `managed` 仍受支持，禁用的 DSH 目标不会阻断其他目标的选择。
 
-也支持系统安装：将 `executable` 设为 `claude`、`codex`、`dsh`（通过 PATH 查找）或绝对路径。这是显式选择外部管理，项目不锁定、不升级该程序。已有外部路径不会自动迁移；改为 `managed` 才使用托管版本。认证、模型、权限和启用状态保持独立配置。系统入口可以是动态选择已安装版本的包装脚本，不应将它展开后固化到带版本号的路径。`claude-config` 的版本检查保留启动时的 HOME，使这类入口能找到安装位置，同时仍通过临时 `CLAUDE_CONFIG_DIR` 隔离版本检查的 Claude 配置；其他认证模式不变。
+也支持系统安装：将 `executable` 设为 `claude`、`codex`、`dsh`、`agy`（通过 PATH 查找）或绝对路径。这是显式选择外部管理，项目不锁定、不升级该程序。Antigravity CLI（`adapter: "antigravity"`）不纳入项目 `managed` 托管，需使用本机已安装的 `agy`。已有外部路径不会自动迁移；改为 `managed` 才使用托管版本。认证、模型、权限和启用状态保持独立配置。系统入口可以是动态选择已安装版本的包装脚本，不应将它展开后固化到带版本号的路径。`claude-config` 的版本检查保留启动时的 HOME，使这类入口能找到安装位置，同时仍通过临时 `CLAUDE_CONFIG_DIR` 隔离版本检查的 Claude 配置；其他认证模式不变。
 
 安装和核验：
 
@@ -38,7 +38,7 @@ npm ci
 cp agent-runtime.example.json agent-runtime.json
 ```
 
-编辑本机 `agent-runtime.json`，选择目标并设置 `enabled: true`。示例的四个目标默认全部禁用，缺省目标为 `deepseek-flash`，模型为服务端提供的 `deepseek-flash`。本机配置已加入忽略规则，不提交 git；配置中只放环境变量名称，不放 API key。
+编辑本机 `agent-runtime.json`，选择目标并设置 `enabled: true`。示例中的目标默认全部禁用，缺省目标为 `deepseek-flash`，模型为服务端提供的 `deepseek-flash`。本机配置已加入忽略规则，不提交 git；配置中只放环境变量名称，不放 API key。
 
 将本项目的 `DEEPSEEK_API_KEY` 保存在根目录 `.env.agent.local`，格式为 `DEEPSEEK_API_KEY="你的密钥"`，文件权限设为 `600`。该文件已忽略 Git；不要使用指向其他项目的符号链接。`agent:run` / `agent:doctor` 仅在当前进程没有设置所选目标的 `apiKeyEnv` 时，从这个文件读取对应的一个密钥，不导入其他环境设置，也不修改进程全局环境。`agent:plan`、`agent:config` 和历史记录命令不读取密钥文件。
 
@@ -57,8 +57,9 @@ npm run agent:run -- --instruction '只读检查本项目并报告结果'
 | `claude-local` | 项目托管 `claude`，使用 CLI 的用户配置及认证 | `configured`，由本机设置选择模型；`contextMode: project` |
 | `deepseek-flash` | 项目托管 `dsh`，从环境变量或 `.env.agent.local` 取 `DEEPSEEK_API_KEY` | `deepseek-flash`；Messages 根地址 `https://api.deepseek.com/anthropic`；`contextMode: project` |
 | `codex-api` | 项目托管 `codex`，从 `OPENAI_API_KEY` 取密钥 | `gpt-6.1-sol`；Responses 地址 `https://api.openai.com/v1` |
+| `antigravity-local` | 系统 `agy`，复用 CLI 已缓存的 Google 登录（`agy-login`） | `gemini-4-neon-high`；`reasoningEffort: high`；目标级关闭 `mcp.projectHub` |
 
-先在对应 CLI 完成本机登录，或设置相应 API key 环境变量 / `.env.agent.local`。示例中的 `harness.executable` 为 `managed`，也可以改为系统命令名或绝对路径。四个示例的权限均为 `workspace-write`；现有本机配置保留用户选择的权限。
+先在对应 CLI 完成本机登录，或设置相应 API key 环境变量 / `.env.agent.local`。`antigravity` 也支持 `backend.auth: "gemini-api-key"`（默认读取 `GEMINI_API_KEY`，可选 `apiKeyEnv`、`baseURL` 与 `reasoningEffort`），模型 ID 可通过本机 `agy models` 查看。示例中的 `codex`、`claude-code`、`deepseek-harness` 使用 `harness.executable: "managed"`，`antigravity-local` 使用系统 `agy`（或改为绝对路径）。五个示例的权限均为 `workspace-write`；现有本机配置保留用户选择的权限。
 
 ```bash
 npm run agent:config
@@ -69,7 +70,7 @@ npm run agent:run -- --target codex-native \
   --instruction '阅读项目说明，检查制作流程并提出改进建议'
 ```
 
-`doctor` 检查 CLI 能否返回版本信息；`--check-login` 额外检查本机登录元信息。API 目标检查所需模型密钥能否从环境变量或本机文件取得，不发送模型请求。显式启用项目 MCP Hub 时，还会读取设备令牌并检查 Hub 工具与远端 ComfyUI，不提交生成。检查通过不能证明模型端点、账号额度或生产工作流就绪。禁用目标仍可检查配置、执行 `doctor` 和预览 `plan`，只有 `run` 要求显式启用。
+`doctor` 检查 CLI 能否返回版本信息；`--check-login` 额外检查本机登录元信息（`antigravity` 的 `agy-login` 无无凭据探测命令，会标记为 `skipped` 并在实际执行时使用已缓存登录）。API 目标（含 `gemini-api-key`）检查所需模型密钥能否从环境变量或本机文件取得，不发送模型请求。显式启用项目 MCP Hub 时，还会读取设备令牌并检查 Hub 工具与远端 ComfyUI，不提交生成。检查通过不能证明模型端点、账号额度或生产工作流就绪。禁用目标仍可检查配置、执行 `doctor` 和预览 `plan`，只有 `run` 要求显式启用。
 
 ## 配置字段
 
@@ -85,10 +86,11 @@ npm run agent:run -- --target codex-native \
 | `targets[].enabled` | 布尔值，省略为 `false` |
 | `targets[].harness` | `adapter`、`executable`、`permission`，以及可选的 `contextMode` |
 | `targets[].backend` | 认证、模型与 API 协议等，按 runtime 对应 adapter 校验 |
+| `targets[].mcp` | 可选 `{ "projectHub": boolean }`，为单个目标显式覆盖顶层 `mcp.projectHub` |
 
-顶层和目标对象拒绝未知字段；harness/backend 也由 runtime 校验。Codex 的 API 目标使用 `responses`，Claude Code / DeepSeek Harness 的 API 目标使用 `anthropic-messages`。API 目标通过 `apiKeyEnv` 指定环境变量名。
+顶层和目标对象拒绝未知字段；harness/backend 也由 runtime 校验。Codex 的 API 目标使用 `responses`，Claude Code / DeepSeek Harness 的 API 目标使用 `anthropic-messages`，Antigravity 使用专用的 `agy-login` 或 `gemini-api-key`（不支持 `contextMode: "project"`，`reasoningEffort` 支持 `low`/`medium`/`high`/`xhigh`/`max`）。API 目标通过 `apiKeyEnv` 指定环境变量名（`gemini-api-key` 省略时默认 `GEMINI_API_KEY`）。
 
-没有 `--target` 或 `defaultTarget` 时，只有配置中恰好一个目标才会自动选择；多个目标必须明确选择。`permission` 支持 `read-only`、`workspace-write`；`bypass` 仅适用于 runtime 支持的 Claude 本机配置或 DeepSeek Harness 组合，应按任务需要自行配置。
+没有 `--target` 或 `defaultTarget` 时，只有配置中恰好一个目标才会自动选择；多个目标必须明确选择。`permission` 支持 `read-only`、`workspace-write`；`bypass` 仅适用于 runtime 支持的 Claude 本机配置、DeepSeek Harness 或 Antigravity 组合，应按任务需要自行配置。
 
 ## 在 Agent 任务中使用 MCP Hub
 
@@ -102,7 +104,7 @@ npm run agent:run -- --target codex-native \
 }
 ```
 
-省略或设为 `false` 时，任务继续隔离 MCP，不读取 Hub 令牌。设为 `true` 时，包装层只从当前项目的 `media.video.hubUrl` / `hubTokenFile` 提供一个名为 `comfy-hub` 的 HTTP MCP 服务；不继承全局 MCP，也不读取 `.mcp.json`、`.codex/config.toml` 或 `.cursor/mcp.json` 的服务列表。`codex`、`claude-code`、`deepseek-harness` 三种 adapter 均支持，`contextMode: project` 本身不会打开 MCP。
+省略或设为 `false` 时，任务继续隔离 MCP，不读取 Hub 令牌。设为 `true` 时，包装层只从当前项目的 `media.video.hubUrl` / `hubTokenFile` 提供一个名为 `comfy-hub` 的 HTTP MCP 服务；不继承全局 MCP，也不读取 `.mcp.json`、`.codex/config.toml` 或 `.cursor/mcp.json` 的服务列表。`codex`、`claude-code`、`deepseek-harness` 三种 adapter 均支持，`contextMode: project` 本身不会打开 MCP。对于不支持项目 MCP Hub 的 adapter（如 `antigravity`），当顶层开启 `mcp.projectHub: true` 时，可在该目标下显式设置 `"mcp": { "projectHub": false }` 跳过 Hub，其余目标仍保持开启。
 
 `agent:run` 不需要先执行 `scripts/configure-mcp-hub.mjs`；该脚本仍用于直接打开的 Codex、Claude Code、Cursor 会话。两种启动方式使用同一个项目 Hub 地址与设备令牌，但各自决定如何加载连接。
 
@@ -147,7 +149,7 @@ npm run agent:plan -- --target claude-local --production my-face \
   --timeout-ms 900000 --json
 ```
 
-`NEXT_TASK.md`、`REVIEW.md` 和示例参考路径需替换为实际存在的文件。`--input`、`--skill` 可重复；`--skill` 会把指定技能文件文本加入任务，不自动附带它引用的其他文件。所有输入使用项目内的相对路径，必须是 UTF-8 普通文本文件，单文件最多 256 KiB，指令与收集的输入总计最多 1 MiB；不接受符号链接、越界路径、`.env`、已知凭据文件、本机配置或依赖目录。
+`NEXT_TASK.md`、`REVIEW.md` 和示例参考路径需替换为实际存在的文件。`--input`、`--skill` 可重复；`--skill` 会把指定技能文件文本加入任务，不自动附带它引用的其他文件。所有输入使用项目内的相对路径，必须是 UTF-8 普通文本文件，单文件最多 256 KiB，指令与收集的输入总计最多 1 MiB（其中 `antigravity` 通过 `--print` 传参，组装后的完整提示词上限为 100,000 字节）；不接受符号链接、越界路径、`.env`、`.gemini`、已知凭据文件、本机配置或依赖目录。
 
 `--timeout-ms` 覆盖这一次进程的时限，范围与配置中的 `timeoutMs` 相同。时限到了进程会停，已经写进制作目录的文件会留下。从同一次制作接着做：
 
@@ -166,7 +168,7 @@ npm run agent:run -- --continue RUN_ID --instruction '把字幕改短，节奏�
 
 运行的 cwd 是实际项目根目录。Agent 直接读写本项目，权限由所选 CLI 按 `harness.permission` 实施。输入哈希用于记录当次读取内容；本项目不创建 staging 工作区，也不把输入列表当作文件访问沙箱或冻结快照。
 
-runtime 默认收紧自动技能发现。需要技能时可用 `--skill` 明确传入；Claude Code 的 `claude-config` 和 DeepSeek Harness 可通过 `contextMode: project` 使用其支持的项目上下文。外部 CLI 不继承发起方的对话、附件、已连接 MCP 工具或插件能力；需要的资料应作为项目文件传入。MCP 默认关闭，仅在 `mcp.projectHub: true` 时由包装层提供当前项目的 `comfy-hub`，不导入其他全局或项目 MCP。
+runtime 默认收紧自动技能发现。需要技能时可用 `--skill` 明确传入；Claude Code 的 `claude-config` 和 DeepSeek Harness 可通过 `contextMode: project` 使用其支持的项目上下文。`antigravity` 打印模式保留真实用户主目录，因此本机 `~/.gemini` 下的用户技能、插件、hooks 与 MCP 仍在作用域内，不属于纯项目隔离白名单。外部 CLI 不继承发起方的对话、附件、已连接 MCP 工具或插件能力（除非对应 CLI 本机自身携带，如 `antigravity` 的 `~/.gemini`）；需要的资料应作为项目文件传入。项目 MCP Hub 默认关闭，仅在 `mcp.projectHub: true` 时由包装层提供当前项目的 `comfy-hub`，不导入其他全局或项目 MCP。
 
 任务提示要求保留已有制作、草稿和交付版本，但这是一条提示约定，不是文件覆盖保护。包装层不会在成功后自动导入产物、发布、重试或恢复任务；任务本身仍按用户指令执行。
 

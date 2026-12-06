@@ -47,3 +47,13 @@ test('last successful response model is selected per target and harness; failure
     assert.deepEqual(result.get('claude'), { actualModel: 'actual-model', actualModelAt: '2026-01-01T00:00:00Z', actualModelRunId: 'r_200_latest' });
     assert.equal((await recentAgentModels(config, [{ ...target, name: 'new-target' }])).size, 0);
 });
+
+test('antigravity login and gemini-api-key providers render human-readable names', async () => {
+    const login = await agentProviderDetails({}, { harness: { adapter: 'antigravity' }, backend: { auth: 'agy-login', model: 'gemini-4-neon-high' } });
+    assert.equal(login.harness, 'Antigravity CLI');
+    assert.equal(login.provider, 'Google / Antigravity');
+    const api = await agentProviderDetails({}, { harness: { adapter: 'antigravity' }, backend: { auth: 'gemini-api-key', model: 'gemini-4-neon-high' } });
+    assert.equal(api.provider, 'Google Gemini API');
+    const custom = await agentProviderDetails({}, { harness: { adapter: 'antigravity' }, backend: { auth: 'gemini-api-key', model: 'gemini-4-neon-high', baseURL: 'https://gemini.example.invalid' } });
+    assert.equal(custom.provider, 'gemini.example.invalid');
+});

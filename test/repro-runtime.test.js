@@ -413,3 +413,34 @@ test('deadline expiration reports a timeout rather than a user cancellation', as
         },
     } }), error => error.code === 'AGENT_TIMED_OUT' && /1000 ms execution deadline/.test(error.message));
 });
+
+test('repro supports antigravity gemini-api-key redaction and documents ~/.gemini scope limitation', async t => {
+    const f = await fixture(t);
+    const geminiKey = 'repro-gemini-secret-51903';
+    await fs.writeFile(path.join(f.project, 'agent-runtime.json'), JSON.stringify({
+        schemaVersion: 1,
+        timeoutMs: 10000,
+        targets: [{
+            name: 'agy-api', enabled: true,
+            harness: { adapter: 'antigravity', executable: f.executable, permission: 'workspace-write' },
+            backend: { auth: 'gemini-api-key', model: 'gemini-4-neon-high' },
+        }],
+    }));
+    await fs.writeFile(path.join(f.project, '.env.agent.local'), `GEMINI_API_KEY=${geminiKey}\n`);
+    const report = await doctorWorkflow({ workspace: f.project, env: { VIDEO_REMAKE_AGENT_HOME: f.storage } }, { role: 'executor', target: 'agy-api' });
+    assert.equal(report.ok, true);
+    assert.ok(report.roles[0].readiness.checks.some(check => check.name === 'credential' && check.status === 'passed' && check.message.includes('GEMINI_API_KEY')));
+    const result = await runProjectAgent(f.config, { ...f.options, target: 'agy-api' }, { runtime: {
+        plan: runtime.plan,
+        probe: async () => ({ ok: true, checks: [{ name: 'executable', status: 'passed', message: '1.5.20' }] }),
+        run: async (plan, options) => {
+            assert.equal(options.resolveCredential('GEMINI_API_KEY'), geminiKey);
+            return { ...completed(plan), text: `PRIVATE ${geminiKey}` };
+        },
+    } });
+    assert.ok(result.limitations.some(line => line.includes('~/.gemini')));
+    assert.equal(JSON.stringify(result).includes(geminiKey), false);
+    for (const name of ['run.json', 'task.json']) {
+        assert.equal((await fs.readFile(path.join(result.runDir, name), 'utf8')).includes(geminiKey), false);
+    }
+});

@@ -120,6 +120,7 @@ export function targetContext(target) {
     const limitations = [];
     if (!native) limitations.push('Project instructions and Skill entry files are supplied as explicit context; native project discovery is not claimed.');
     if (native && target.harness.adapter === 'claude-code') limitations.push('Claude native project mode can also load user settings and installed skills; it is not a project-only allowlist.');
+    if (target.harness.adapter === 'antigravity') limitations.push('Antigravity print mode retains the user home ~/.gemini directory and can also load user skills, plugins, hooks and MCP; it is not a project-only allowlist.');
     limitations.push('Workspace write permissions are supplied by the native Harness, not an OS container managed by video-remake.');
     return { contextMode: native ? 'native-project' : 'explicit-context', limitations };
 }

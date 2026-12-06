@@ -13,14 +13,20 @@ export function eventLog(event) {
     const data = event.data || {};
     if (event.type === 'message' && typeof data.text === 'string' && !data.delta) return { kind: 'message', text: logText(data.text) };
     if (event.type === 'tool') {
-        const item = data.item || data;
+        const item = data.item || (data.tool && typeof data.tool === 'object' ? data.tool : data);
         if (item.type === 'reasoning' || item.type === 'thinking') return null;
         const input = item.input || {};
-        const detail = item.command || input.command || input.file_path || input.path || input.pattern || '';
-        return { kind: 'tool', text: logText(`${item.name || item.type || '工具'}${data.phase ? ` · ${data.phase}` : ''}${detail ? `\n${detail}` : ''}${item.exit_code != null ? `\n退出码：${item.exit_code}` : ''}`) };
+        const toolName = item.name || data.toolName || item.type || '工具';
+        const detail = typeof data.tool === 'string'
+            ? data.tool
+            : item.command || item.CommandLine || input.command || input.CommandLine || item.file_path || item.path || item.TargetFile || item.AbsolutePath || input.file_path || input.path || input.pattern || '';
+        return { kind: 'tool', text: logText(`${toolName}${data.phase ? ` · ${data.phase}` : ''}${detail ? `\n${detail}` : ''}${item.exit_code != null ? `\n退出码：${item.exit_code}` : ''}`) };
     }
     if (event.type === 'raw' && data.type === 'system' && data.subtype === 'api_retry') {
         return { kind: 'retry', text: logText(`服务请求重试 ${data.attempt ?? ''} · HTTP ${data.error_status ?? '未知'} · ${Math.round((Number(data.retry_delay_ms) || 0) / 1000)} 秒后重试`) };
+    }
+    if (event.type === 'raw' && data.event === 'result' && data.result?.status === 'SUCCESS' && typeof data.result?.response === 'string' && data.result.response.trim()) {
+        return { kind: 'message', text: logText(data.result.response) };
     }
     if (event.type === 'started') return { kind: 'status', text: 'Agent 已启动' };
     if (event.type === 'status') return { kind: 'status', text: logText(`Agent 状态：${data.status || '未知'}${data.error ? ` · ${typeof data.error === 'string' ? data.error : data.error.message || ''}` : ''}`) };

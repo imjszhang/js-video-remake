@@ -8,6 +8,9 @@ test('console exposes tools and retries but excludes raw protocol and reasoning'
     assert.match(eventLog({ type: 'tool', data: { name: 'Bash', input: { command: 'TOKEN=secret curl https://user:pass@example.com/a?key=hidden' } } }).text, /TOKEN=\[已隐藏\]/);
     assert.doesNotMatch(eventLog({ type: 'tool', data: { name: 'Read', input: { file_path: 'https://user:pass@example.com/a?key=hidden' } } }).text, /user|pass|hidden/);
     assert.match(eventLog({ type: 'raw', data: { type: 'system', subtype: 'api_retry', attempt: 2, error_status: 503, retry_delay_ms: 3000 } }).text, /503.*3 秒/);
+    assert.equal(eventLog({ type: 'tool', data: { toolName: 'read_file', tool: { AbsolutePath: 'src/scene.js' } } }).text, 'read_file\nsrc/scene.js');
+    assert.equal(eventLog({ type: 'tool', data: { toolName: 'run_command', tool: 'npm run build' } }).text, 'run_command\nnpm run build');
+    assert.equal(eventLog({ type: 'raw', data: { event: 'result', result: { status: 'SUCCESS', response: '模板改造完成' } } }).text, '模板改造完成');
 });
 
 test('console retains bounded, ordered output and marks truncation', () => {

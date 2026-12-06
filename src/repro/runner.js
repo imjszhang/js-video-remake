@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline';
 import { randomUUID, createHash } from 'node:crypto';
 import * as runtime from 'js-agent-runtime';
 import { agentStorageRoot } from '../agent-config.js';
-import { agentCredentialEnvironment } from '../agent-credentials.js';
+import { agentApiKeyEnv, agentCredentialEnvironment } from '../agent-credentials.js';
 import { appError } from '../errors.js';
 import { DEFAULT_POLICY, ROLES, loadWorkflow, remainingBudget, resolveRole } from './config.js';
 import { startCapabilityBroker } from './capabilities.js';
@@ -47,7 +47,7 @@ async function regular(root, relative, { optional = false } = {}) {
 }
 
 async function readContext(root, relative, optional = false) {
-    if (typeof relative !== 'string' || relative.split(/[\\/]/).some(part => /^\.env(?:\.|$)/i.test(part) || ['.git', 'node_modules', 'auth.json', 'credentials.json', 'agent-runtime.json', 'reproduction-capabilities.local.json'].includes(part))) throw appError('INVALID_INPUT', 'Credentials, local configuration and dependency directories cannot be Agent context.');
+    if (typeof relative !== 'string' || relative.split(/[\\/]/).some(part => /^\.env(?:\.|$)/i.test(part) || ['.git', 'node_modules', '.gemini', 'auth.json', 'credentials.json', 'agent-runtime.json', 'reproduction-capabilities.local.json'].includes(part))) throw appError('INVALID_INPUT', 'Credentials, local configuration and dependency directories cannot be Agent context.');
     const filename = await regular(root, relative, { optional });
     if (!filename) return null;
     const stat = await fs.stat(filename);
@@ -215,9 +215,10 @@ export async function runProjectAgent(config, options, deps = {}) {
     }
     const env = await agentCredentialEnvironment(config, target);
     const redactor = runtime.createRedactor(Object.values(operationalEnv(env)).filter(value => /:\/\/[^\s/]+:[^\s/]+@/u.test(value)));
-    if (target.backend.auth === 'api-key') {
-        const key = env[target.backend.apiKeyEnv];
-        if (typeof key !== 'string' || !key.trim() || key.includes('\0')) throw appError('CONFIG_INVALID', `Missing environment variable: ${target.backend.apiKeyEnv}`);
+    const apiKeyEnv = agentApiKeyEnv(target);
+    if (apiKeyEnv) {
+        const key = env[apiKeyEnv];
+        if (typeof key !== 'string' || !key.trim() || key.includes('\0')) throw appError('CONFIG_INVALID', `Missing environment variable: ${apiKeyEnv}`);
         redactor.add(key);
     }
     const record = {
@@ -358,12 +359,13 @@ export async function probeRole(config, options = {}, deps = {}) {
     const execution = engine.plan({ runId: 'repro-doctor', workspace, prompt: 'Check executable and authentication metadata only. No model request.', target, timeoutMs: resolved.settings.timeoutMs });
     const env = await agentCredentialEnvironment(config, target);
     const redactor = runtime.createRedactor();
-    if (target.backend.auth === 'api-key' && typeof env[target.backend.apiKeyEnv] === 'string') redactor.add(env[target.backend.apiKeyEnv]);
+    const apiKeyEnv = agentApiKeyEnv(target);
+    if (apiKeyEnv && typeof env[apiKeyEnv] === 'string') redactor.add(env[apiKeyEnv]);
     const readiness = await engine.probe(execution, { checkExecutable: true, checkLogin: !!options.checkLogin, env: operationalEnv(env), signal: options.signal || deps.signal });
     readiness.checks.push({ name: 'enabled', status: resolved.enabled ? 'passed' : 'failed', message: resolved.enabled ? 'Target enabled.' : 'Target disabled.' });
-    if (target.backend.auth === 'api-key') {
-        const present = typeof env[target.backend.apiKeyEnv] === 'string' && !!env[target.backend.apiKeyEnv].trim();
-        readiness.checks.push({ name: 'credential', status: present ? 'passed' : 'failed', message: `${target.backend.apiKeyEnv}: ${present ? 'configured' : 'missing'}` });
+    if (apiKeyEnv) {
+        const present = typeof env[apiKeyEnv] === 'string' && !!env[apiKeyEnv].trim();
+        readiness.checks.push({ name: 'credential', status: present ? 'passed' : 'failed', message: `${apiKeyEnv}: ${present ? 'configured' : 'missing'}` });
     }
     readiness.ok = readiness.ok && !readiness.checks.some(check => check.status === 'failed');
     return redactor.value({ role: resolved.role, target: target.name, model: target.backend.model, harness: target.harness.adapter, contextMode: resolved.contextMode, limitations: resolved.limitations, targetHash: resolved.targetHash, readiness });

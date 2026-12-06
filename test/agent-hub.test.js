@@ -111,6 +111,7 @@ test('Agent Hub 拒绝不支持的类型、其他服务及非显式启用值', a
         });
     }
     await assert.rejects(planAgentHub(f.config, { projectHub: true }, target('workspace-write', 'cursor-agent')), { code: 'CONFIG_INVALID' });
+    await assert.rejects(planAgentHub(f.config, { projectHub: true }, target('workspace-write', 'antigravity')), { code: 'CONFIG_INVALID', message: /"projectHub": false/ });
     await assert.rejects(planAgentHub(f.config, { projectHub: true }, target('unknown')), { code: 'CONFIG_INVALID' });
 });
 

@@ -312,3 +312,42 @@ test('Agent 拒绝普通笔记或直接指令中复制的 Hub 令牌', async (t)
     }
     await assert.rejects(fs.stat(f.storage), { code: 'ENOENT' });
 });
+
+test('目标级 mcp.projectHub=false 可在顶层开启 Hub 时跳过不支持 Hub 的执行器', async (t) => {
+    const f = await fixture(t, { enabled: true });
+    const agyExe = path.join(f.root, 'fake-agy.mjs');
+    await fs.writeFile(agyExe, `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args.includes('--version')) { process.stdout.write('1.5.20\\n'); process.exit(0); }
+const emit = value => process.stdout.write(JSON.stringify(value) + '\\n');
+emit({ event: 'init', conversation_id: 'agy-1', init: { cwd: process.cwd(), model: 'gemini-4-neon-high' } });
+emit({ event: 'result', conversation_id: 'agy-1', result: { conversation_id: 'agy-1', status: 'SUCCESS', response: 'ok without hub' } });
+`, { mode: 0o755 });
+    const configFile = path.join(f.workspace, 'agent-runtime.json');
+    const doc = JSON.parse(await fs.readFile(configFile, 'utf8'));
+    doc.targets.push(
+        {
+            name: 'agy-no-hub', enabled: true, mcp: { projectHub: false },
+            harness: { adapter: 'antigravity', executable: agyExe, permission: 'workspace-write' },
+            backend: { auth: 'agy-login', model: 'gemini-4-neon-high' },
+        },
+        {
+            name: 'agy-inherit-hub', enabled: true,
+            harness: { adapter: 'antigravity', executable: agyExe, permission: 'workspace-write' },
+            backend: { auth: 'agy-login', model: 'gemini-4-neon-high' },
+        },
+    );
+    await fs.writeFile(configFile, JSON.stringify(doc));
+    const noNetwork = { fetchImpl: () => assert.fail('已关闭目标 Hub 不应联网') };
+    const planned = await executeAgent(f.config, 'plan', { target: 'agy-no-hub', providerTarget: 'agy-no-hub', model: 'gemini-4-hydrogen-high', instruction: INSTRUCTION });
+    assert.equal(planned.plan.hubPlan, undefined);
+    assert.deepEqual(planned.plan.execution.request.mcpServers ?? [], []);
+    const doctored = await executeAgent(f.config, 'doctor', { target: 'agy-no-hub' }, noNetwork);
+    assert.equal(doctored.readiness.ok, true);
+    const ran = await executeAgent(f.config, 'run', { target: 'agy-no-hub', providerTarget: 'agy-no-hub', model: 'gemini-4-hydrogen-high', instruction: INSTRUCTION }, noNetwork);
+    assert.equal(ran.run.status, 'completed');
+    assert.equal(ran.run.mcp, undefined);
+    await assert.rejects(executeAgent(f.config, 'plan', { target: 'agy-inherit-hub', instruction: INSTRUCTION }), { code: 'CONFIG_INVALID', message: /"projectHub": false/ });
+    const codexPlanned = await executeAgent(f.config, 'plan', { target: 'fixture', instruction: INSTRUCTION });
+    assert.equal(codexPlanned.plan.hubPlan.server.name, 'comfy-hub');
+});

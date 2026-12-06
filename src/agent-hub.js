@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { appError } from './errors.js';
+import { agentApiKeyEnv } from './agent-credentials.js';
 import { parseHubUrl, probeHub, readHubToken } from './media/mcp-hub.js';
 
 export const AGENT_HUB_TOKEN_REF = 'VIDEO_REMAKE_MCP_HUB_TOKEN';
@@ -78,9 +79,9 @@ export async function planAgentHub(config, mcpSetting, target) {
         throw invalid('项目 Hub 接入要求 media.video.provider 为 comfy-mcp。');
     }
     if (!ADAPTERS.has(target?.harness?.adapter)) {
-        throw invalid('当前 Agent 类型尚不支持项目 MCP Hub。');
+        throw invalid('当前 Agent 类型尚不支持项目 MCP Hub；可在该目标下显式设置 "mcp": { "projectHub": false }。');
     }
-    if (target.backend?.apiKeyEnv === AGENT_HUB_TOKEN_REF) {
+    if (agentApiKeyEnv(target) === AGENT_HUB_TOKEN_REF) {
         throw invalid('模型密钥引用不能与项目 Hub 设备令牌引用相同。');
     }
     const permission = target.harness.permission;

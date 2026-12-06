@@ -27,6 +27,19 @@ function fields(value, allowed, label) {
     }
 }
 
+function parseMcpSetting(value, label) {
+    object(value, label);
+    fields(value, ['projectHub'], label);
+    if (value.projectHub !== undefined && typeof value.projectHub !== 'boolean') {
+        throw invalid(`${label} projectHub must be a boolean.`);
+    }
+    return value.projectHub;
+}
+
+export function resolveTargetMcp(settings, targetMcp) {
+    return targetMcp?.projectHub === undefined ? settings.mcp : { projectHub: targetMcp.projectHub };
+}
+
 function resolvePath(value, base, label) {
     if (typeof value !== 'string' || !value.trim() || value.includes('\0')) {
         throw invalid(`${label} must be a nonempty path.`);
@@ -95,14 +108,7 @@ export async function loadAgentConfig(config, { configPath, env = config.env || 
     object(raw, 'Agent configuration');
     fields(raw, ['schemaVersion', 'defaultTarget', 'timeoutMs', 'targets', 'mcp'], 'agent configuration');
     if (raw.schemaVersion !== 1) throw invalid('Agent configuration schemaVersion must be 1.');
-    if (raw.mcp !== undefined) {
-        object(raw.mcp, 'Agent mcp');
-        fields(raw.mcp, ['projectHub'], 'agent mcp');
-        if (raw.mcp.projectHub !== undefined && typeof raw.mcp.projectHub !== 'boolean') {
-            throw invalid('Agent mcp.projectHub must be a boolean.');
-        }
-    }
-    const mcp = { projectHub: raw.mcp?.projectHub ?? false };
+    const mcp = { projectHub: raw.mcp === undefined ? false : (parseMcpSetting(raw.mcp, 'Agent mcp') ?? false) };
     const timeoutMs = raw.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : raw.timeoutMs;
     if (typeof timeoutMs !== 'number' || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1_000 || timeoutMs > MAX_TIMEOUT_MS) {
         throw invalid(`Agent timeoutMs must be an integer between 1000 and ${MAX_TIMEOUT_MS}.`);
@@ -115,10 +121,11 @@ export async function loadAgentConfig(config, { configPath, env = config.env || 
     const names = new Set();
     const targets = raw.targets.map((entry) => {
         object(entry, 'Agent target');
-        fields(entry, ['name', 'enabled', 'harness', 'backend'], 'agent target');
+        fields(entry, ['name', 'enabled', 'harness', 'backend', 'mcp'], 'agent target');
         if (entry.enabled !== undefined && typeof entry.enabled !== 'boolean') {
             throw invalid('Agent target enabled must be a boolean.');
         }
+        const targetProjectHub = entry.mcp === undefined ? undefined : parseMcpSetting(entry.mcp, 'Agent target mcp');
         let target;
         try {
             const harness = entry.harness?.executable === 'managed'
@@ -133,7 +140,11 @@ export async function loadAgentConfig(config, { configPath, env = config.env || 
         }
         if (names.has(target.name)) throw invalid(`Duplicate agent target name: ${target.name}`);
         names.add(target.name);
-        return { ...target, enabled: entry.enabled ?? false };
+        return {
+            ...target,
+            enabled: entry.enabled ?? false,
+            ...(targetProjectHub === undefined ? {} : { mcp: { projectHub: targetProjectHub } }),
+        };
     });
     if (raw.defaultTarget !== undefined && !names.has(raw.defaultTarget)) {
         throw invalid(`defaultTarget does not exist: ${raw.defaultTarget}`);
@@ -146,9 +157,9 @@ export function selectAgentTarget(settings, name, { requireEnabled = false } = {
     if (!selectedName) throw invalid('Choose an agent with --target or set defaultTarget in the agent configuration.');
     const selected = settings.targets.find((entry) => entry.name === selectedName);
     if (!selected) throw invalid(`Agent target does not exist: ${selectedName}`);
-    const { enabled, ...target } = selected;
+    const { enabled, mcp, ...target } = selected;
     if (requireEnabled && !enabled) {
         throw invalid(`Agent target ${selectedName} is disabled. Set enabled to true in the agent configuration before running it.`);
     }
-    return { target: structuredClone(target), enabled };
+    return { target: structuredClone(target), enabled, ...(mcp ? { mcp: structuredClone(mcp) } : {}) };
 }

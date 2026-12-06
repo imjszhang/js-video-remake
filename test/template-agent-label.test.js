@@ -7,7 +7,7 @@ import { templateAgentLabel } from '../src/template-agent-label.js';
 import { templateAgentOptions } from '../src/template-agent.js';
 
 test('Agent choice names describe the harness and selected model instead of a local configuration key', () => {
-    for (const [adapter, harness] of [['codex', 'Codex CLI'], ['claude-code', 'Claude Code'], ['deepseek-harness', 'DeepSeek Harness'], ['cursor-agent', 'Cursor Agent'], ['opencode', 'OpenCode']]) {
+    for (const [adapter, harness] of [['codex', 'Codex CLI'], ['claude-code', 'Claude Code'], ['deepseek-harness', 'DeepSeek Harness'], ['cursor-agent', 'Cursor Agent'], ['opencode', 'OpenCode'], ['antigravity', 'Antigravity CLI']]) {
         const display = templateAgentLabel({ name: 'internal-local-bypass', harness: { adapter }, backend: { model: 'chosen-model' } });
         assert.deepEqual(display, { harness, model: 'chosen-model', label: `${harness} · chosen-model` });
         assert(!display.label.includes('internal-local-bypass'));

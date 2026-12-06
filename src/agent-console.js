@@ -1,10 +1,23 @@
-import { eventLog } from './template-job-log.js';
+import { eventLog, logText } from './template-job-log.js';
 import { providerGroups } from './template-agent-selection.js';
 
 const ACTIVE = new Set(['preparing', 'running']);
-const HARNESS = { codex: 'Codex', 'claude-code': 'Claude Code', 'deepseek-harness': 'DeepSeek Harness' };
-const PROVIDER = { deepseek: 'DeepSeek', 'deepseek-local': 'DeepSeek', openai: 'OpenAI', anthropic: 'Anthropic' };
-const AUTH = { chatgpt: 'ChatGPT 订阅', 'claude-config': 'Claude 本机登录', 'api-key': 'API' };
+const HARNESS = {
+    codex: 'Codex',
+    'claude-code': 'Claude Code',
+    'deepseek-harness': 'DeepSeek Harness',
+    'cursor-agent': 'Cursor Agent',
+    opencode: 'OpenCode',
+    antigravity: 'Antigravity',
+};
+const PROVIDER = { deepseek: 'DeepSeek', 'deepseek-local': 'DeepSeek', openai: 'OpenAI', anthropic: 'Anthropic', google: 'Google' };
+const AUTH = {
+    chatgpt: 'ChatGPT 订阅',
+    'claude-config': 'Claude 本机登录',
+    'api-key': 'API',
+    'agy-login': 'Google 登录',
+    'gemini-api-key': 'Gemini API',
+};
 
 /** Public description of one configured agent. Paths, keys and service addresses stay out. */
 export function describeAgentTarget(target, { defaultName } = {}) {
@@ -56,17 +69,33 @@ export function describeAgentTargets(settings) {
 export function formatAgentConsole(text, limit = 80) {
     const count = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 200) : 80;
     const lines = [];
+    let pendingDelta = '';
+    const pushLine = (kind, value) => {
+        const compact = String(value || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean).slice(0, 2).join(' · ').slice(0, 320);
+        if (!compact || lines.at(-1) === compact) return;
+        lines.push(kind === 'tool' ? `$ ${compact}` : compact);
+    };
+    const flushPending = () => {
+        if (!pendingDelta) return;
+        pushLine('message', logText(pendingDelta));
+        pendingDelta = '';
+    };
     for (const row of String(text || '').split(/\n/)) {
         if (!row.trim()) continue;
         let event;
         try { event = JSON.parse(row); }
         catch { continue; }
+        if (event.type === 'message' && typeof event.data?.delta === 'string') {
+            if (pendingDelta.length < 8192) pendingDelta += event.data.delta;
+            continue;
+        }
         const entry = eventLog(event);
         if (!entry?.text) continue;
-        const compact = entry.text.split(/\r?\n/).map(line => line.trim()).filter(Boolean).slice(0, 2).join(' · ').slice(0, 320);
-        if (!compact || lines.at(-1) === compact) continue;
-        lines.push(entry.kind === 'tool' ? `$ ${compact}` : compact);
+        if (entry.kind === 'message') pendingDelta = '';
+        else flushPending();
+        pushLine(entry.kind, entry.text);
     }
+    flushPending();
     return lines.slice(-count);
 }
 

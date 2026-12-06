@@ -41,6 +41,8 @@ export async function agentProviderDetails(config, target, deps = {}) {
         configuredModel ||= displayModel(settings?.env?.ANTHROPIC_MODEL) || displayModel(settings?.model);
     } else if (backend.auth === 'chatgpt') provider = { provider: 'OpenAI / ChatGPT', providerUrl: null };
     else if (backend.auth === 'claude-subscription') provider = { provider: 'Anthropic / Claude 订阅', providerUrl: null };
+    else if (backend.auth === 'agy-login') provider = { provider: 'Google / Antigravity', providerUrl: null };
+    else if (backend.auth === 'gemini-api-key') provider ||= { provider: 'Google Gemini API', providerUrl: null };
     provider ||= { provider: displayModel(backend.provider) || '未记录 Provider', providerUrl: null };
     return { ...base, ...provider, configuredModel, configurationSource };
 }
