@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-当前版本是 **0.4.0 测试版（Pre-release）**。包版本为 `0.4.0`，Git 标签为 `v0.4.0`，GitHub Release 标记为 Pre-release。项目仍为 0.x，尚未进入稳定兼容阶段，项目名保持 `video-remake`。
+当前版本是 **0.4.1 测试版（Pre-release）**。包版本为 `0.4.1`，Git 标签为 `v0.4.1`，GitHub Release 标记为 Pre-release。项目仍为 0.x，尚未进入稳定兼容阶段，项目名保持 `video-remake`。
 
 ## 版本约定
 
