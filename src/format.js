@@ -195,14 +195,21 @@ export function printHuman(result, write = (line) => process.stdout.write(`${lin
             }
         } else if (data.command === 'gateway:revoke') {
             write(`已撤销设备登记: ${data.deviceId}；设备本机文件不受影响。`);
+        } else if (data.command === 'device:daemon') {
+            write(`LaunchAgent: ${data.label}`);
+            if (data.status) write(`操作结果: ${data.status}`);
+            if (typeof data.installed === 'boolean') write(`已安装: ${data.installed ? '是' : '否'}；运行中: ${data.loaded ? '是' : '否'}`);
+            if (data.plist) write(`配置文件: ${data.plist}`);
         } else {
             write(`设备登记: ${data.registered ? '已登记' : '未登记'}`);
             if (data.deviceId) write(`设备编号: ${data.deviceId}`);
             if (data.registered) {
-                write(`网关: ${data.gatewayUrl}`);
+                write(`网关: ${data.gatewayUrl}${data.protocolVersion ? `（协议 v${data.protocolVersion}）` : ''}`);
+                if (typeof data.proxyBypassed === 'boolean') write(`网络路径: ${data.proxyBypassed ? '内网/Tailscale 直连（绕过代理）' : '按代理策略访问'}`);
                 write(`项目索引: ${data.shareProjects ? '已开启（仅摘要）' : '已关闭'}`);
                 if (data.lastHeartbeatAt) write(`最近成功心跳: ${data.lastHeartbeatAt}`);
                 if (data.lastErrorCode) write(`最近连接状态: ${data.lastErrorCode}；本机制作仍可使用。`);
+                if (data.probe) write(`连通探测: ${data.probe.reachable ? `可达（HTTP ${data.probe.status}，v${data.probe.protocolVersion}，${data.probe.latencyMs}ms）` : `不可达（${data.probe.errorCode || data.probe.status || 'ERROR'}）`}`);
                 if (data.command === 'device:join') write('工作台运行时自动发送心跳；也可运行 device:heartbeat 立即报告。');
             }
             if (data.command === 'device:leave' && data.remoteRevoked === false) write('本机连接已清除；网关上的既有登记如仍存在，需由网关管理员撤销。');

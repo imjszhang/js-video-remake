@@ -18,10 +18,20 @@ server.on('error', (error) => { process.stderr.write(`Video Remake 启动失败�
 server.listen(port, host, () => {
     process.stdout.write(`Video Remake: http://${host}:${port}/\n`);
     try {
-        registration = startRegistrationHeartbeat(resolveConfig({ workspace: root }), {
+        const runtimeConfig = resolveConfig({ workspace: root });
+        registration = startRegistrationHeartbeat(runtimeConfig, {
             onError: (error) => {
-                if (lastRegistrationError !== error.code) process.stderr.write('设备网关暂不可用或登记设置无效；本机工作台继续运行。\n');
-                lastRegistrationError = error.code;
+                const key = `${error?.code || 'UNKNOWN'}:${error?.httpStatus || ''}`;
+                if (lastRegistrationError !== key) {
+                    const statusText = error?.httpStatus ? ` HTTP ${error.httpStatus}` : '';
+                    const detail = error?.code ? `${error.code}${statusText}` : 'GATEWAY_UNAVAILABLE';
+                    process.stderr.write(`设备网关心跳异常 [${detail}]：${error?.message || '暂不可用'}；本机工作台继续运行。\n`);
+                }
+                lastRegistrationError = key;
+            },
+            onRecovered: (status) => {
+                lastRegistrationError = undefined;
+                process.stderr.write(`设备网关心跳已恢复在线（协议 v${status?.protocolVersion || 1}，网关 ${status?.gatewayUrl || ''}）。\n`);
             },
         });
     } catch {

@@ -10,7 +10,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { resolveConfig } from '../src/config.js';
 import { normalizeGatewayUrl } from '../src/gateway/config.js';
-import { joinGateway, registrationStatus, heartbeatGateway, setRegistrationOptions, leaveGateway, startRegistrationHeartbeat } from '../src/gateway/client.js';
+import { joinGateway, registrationStatus, heartbeatGateway, setRegistrationOptions, leaveGateway, startRegistrationHeartbeat, probeGateway, snapshotHash } from '../src/gateway/client.js';
+import { buildLaunchAgentPlist } from '../src/gateway/daemon.js';
 
 const gatewayId = `g-${randomUUID()}`;
 const token = randomBytes(32).toString('base64url');
@@ -315,4 +316,114 @@ test('device requests retain injected fetch with a configured unreachable proxy'
     await setRegistrationOptions(config, { shareProjects: false }, deps);
     await leaveGateway(config, {}, deps);
     assert.equal(f.calls.length, 3);
+});
+
+test('v2 lightweight heartbeat avoids disk rewrites in steady state, syncs on demand, supports gatewayUrl migration and stops on revocation', async t => {
+    const f = await fixture(t);
+    let storedHash = null;
+    let revoked = false;
+    const calls = [];
+    const v2Response = (data, status = 200) => new Response(JSON.stringify(data), {
+        status,
+        headers: { 'Content-Type': 'application/json', 'X-Gateway-Protocol-Version': '2' },
+    });
+    const fetchImpl = async (url, options) => {
+        const body = options?.body ? JSON.parse(options.body) : {};
+        calls.push({ url, method: options?.method || 'GET', body });
+        if (url.endsWith('/health')) return v2Response({ ok: true, protocolVersion: 2, capabilities: ['heartbeat-v2', 'snapshot'] });
+        if (url.endsWith('/register')) return v2Response({ gatewayId, deviceToken: token }, 201);
+        if (revoked) return v2Response({ error: 'revoked', code: 'GATEWAY_DEVICE_REVOKED' }, 401);
+        if (url.endsWith('/heartbeat')) {
+            const syncRequired = Boolean(body.shareProjects && body.snapshotHash !== storedHash);
+            return v2Response({ ok: true, protocolVersion: 2, gatewayId, lastSeen, syncRequired });
+        }
+        if (url.endsWith('/snapshot')) {
+            storedHash = body.snapshotHash;
+            return v2Response({ ok: true, protocolVersion: 2, gatewayId, lastSeen, snapshotHash: storedHash });
+        }
+        return v2Response({ error: 'not found' }, 404);
+    };
+
+    await fs.writeFile(f.config.catalogPath, JSON.stringify({ productions: [{ slug: 'clip-1', title: '片段一' }] }));
+    const joined = await joinGateway(f.config, { ...joinOptions, gatewayUrl: 'http://100.89.177.54:8888/remake-gateway', shareProjects: true }, { fetchImpl });
+    assert.equal(joined.protocolVersion, 2);
+    assert.equal(joined.proxyBypassed, true);
+
+    const probed = await probeGateway(f.config, { fetchImpl });
+    assert.equal(probed.reachable, true);
+    assert.equal(probed.protocolVersion, 2);
+
+    // First background heartbeat triggers snapshot sync.
+    const beforeFile = await fs.readFile(f.file, 'utf8');
+    const beforeMtime = (await fs.stat(f.file)).mtimeMs;
+    const scheduler = startRegistrationHeartbeat(f.config, { intervalMs: 20, fetchImpl });
+    try {
+        await scheduler.ready;
+        await delay(55);
+    } finally {
+        await scheduler.stop();
+    }
+    const snapshotCalls = calls.filter(item => item.url.endsWith('/snapshot'));
+    const heartbeatCalls = calls.filter(item => item.url.endsWith('/heartbeat'));
+    assert.equal(snapshotCalls.length, 1);
+    assert.ok(heartbeatCalls.length >= 2);
+    assert.equal(heartbeatCalls.at(-1).body.projects, undefined);
+    assert.equal(heartbeatCalls.at(-1).body.snapshotHash, snapshotHash(true, [{ slug: 'clip-1', title: '片段一' }]));
+    // Steady-state background ticks do not rewrite .device-registration.json!
+    assert.equal(await fs.readFile(f.file, 'utf8'), beforeFile);
+    assert.equal((await fs.stat(f.file)).mtimeMs, beforeMtime);
+
+    // In-place gatewayUrl migration preserves deviceId and token, re-negotiates protocol v2 on the new endpoint.
+    const configured = await setRegistrationOptions(f.config, {
+        gatewayUrl: 'http://127.0.0.1:8888/remake-gateway/',
+        workbenchUrl: 'http://100.89.177.54:8888/remake/',
+    }, { fetchImpl });
+    assert.equal(configured.deviceId, joined.deviceId);
+    assert.equal(configured.gatewayUrl, 'http://127.0.0.1:8888/remake-gateway');
+    assert.equal(configured.workbenchUrl, 'http://100.89.177.54:8888/remake/');
+    assert.equal(configured.protocolVersion, 2);
+    assert.equal(calls.at(-1).url, 'http://127.0.0.1:8888/remake-gateway/api/gateway/heartbeat');
+
+    // Subsequent metadata update on known v2 gateway uses /api/gateway/snapshot directly.
+    const renamed = await setRegistrationOptions(f.config, { name: 'Mac Studio' }, { fetchImpl });
+    assert.equal(renamed.name, 'Mac Studio');
+    assert.equal(calls.at(-1).url, 'http://127.0.0.1:8888/remake-gateway/api/gateway/snapshot');
+
+    // Revocation pauses background heartbeats after one error notification.
+    revoked = true;
+    const errors = [];
+    const countBeforeRevoke = calls.length;
+    const revokedLoop = startRegistrationHeartbeat(f.config, { intervalMs: 15, fetchImpl, onError: err => errors.push(err) });
+    await revokedLoop.ready;
+    await delay(60);
+    await revokedLoop.stop();
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].code, 'GATEWAY_DEVICE_REVOKED');
+    assert.equal(calls.length, countBeforeRevoke + 1);
+
+    // LaunchAgent plist builder outputs valid XML targeting the configured host/port.
+    const plist = buildLaunchAgentPlist({ root: f.workspace, host: '100.67.35.91', port: 8786 });
+    assert.match(plist, /<key>REMAKE_HOST<\/key><string>100\.67\.35\.91<\/string>/);
+    assert.match(plist, /<key>REMAKE_PORT<\/key><string>8786<\/string>/);
+});
+
+test('v2 client falls back cleanly to v1 when a legacy gateway rejects v2 heartbeat', async t => {
+    const f = await fixture(t);
+    await joinGateway(f.config, joinOptions, { fetchImpl: f.fetchImpl });
+    const raw = JSON.parse(await fs.readFile(f.file, 'utf8'));
+    raw.protocolVersion = 2;
+    await fs.writeFile(f.file, JSON.stringify(raw, null, 2));
+    const calls = [];
+    const legacyFetch = async (url, options) => {
+        const body = JSON.parse(options.body);
+        calls.push({ url, body });
+        if (body.protocolVersion === 2) return response({ error: 'unknown field', code: 'GATEWAY_INVALID' }, 400);
+        return response({ ok: true, gatewayId, lastSeen });
+    };
+    const result = await heartbeatGateway(f.config, { fetchImpl: legacyFetch });
+    assert.equal(result.protocolVersion, 1);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].body.protocolVersion, 2);
+    assert.equal(calls[1].body.protocolVersion, undefined);
+    assert.deepEqual(calls[1].body.projects, []);
 });

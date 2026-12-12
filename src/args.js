@@ -3,7 +3,7 @@ import { appError } from './errors.js';
 const COMMANDS = new Set([
     'doctor', 'ingest', 'bind', 'start', 'list', 'get',
     'gateway:init', 'gateway:serve', 'gateway:pair', 'gateway:devices', 'gateway:projects', 'gateway:revoke',
-    'device:join', 'device:status', 'device:heartbeat', 'device:share', 'device:leave',
+    'device:join', 'device:configure', 'device:status', 'device:heartbeat', 'device:share', 'device:leave', 'device:daemon',
     'reference:list', 'reference:import', 'reference:scan', 'reference:download', 'reference:look', 'reference:listen', 'download:doctor',
     'soundtrack:design', 'soundtrack:render',
     'paths', 'deliver', 'compare',
@@ -26,7 +26,7 @@ const COMMANDS = new Set([
     'harness:init', 'harness:teacher', 'harness:extract', 'harness:trial',
     'harness:retry', 'harness:check', 'harness:review', 'harness:judge', 'harness:publish', 'harness:status',
 ]);
-const BOOLEANS = new Set(['force', 'json', 'checkLogin', 'dryRun', 'baseline', 'evidence', 'run', 'step', 'stop', 'status', 'skipInstall', 'recursive', 'import', 'shareProjects', 'enabled', 'includeApi', 'fetch', 'allowApi', 'validate', 'slots', 'notes', 'toComfy', 'confirmSpend', 'wait']);
+const BOOLEANS = new Set(['force', 'json', 'checkLogin', 'dryRun', 'baseline', 'evidence', 'run', 'step', 'stop', 'status', 'skipInstall', 'recursive', 'import', 'shareProjects', 'enabled', 'includeApi', 'fetch', 'allowApi', 'validate', 'slots', 'notes', 'toComfy', 'confirmSpend', 'wait', 'probe']);
 const REPEATABLE = new Set(['input', 'skill', 'image', 'require', 'select', 'at']);
 const CONFIG_KEYS = {
     config: 'configPath',
@@ -107,9 +107,11 @@ Commands:
   gateway:projects           在网关主机查看自愿共享的项目索引
   gateway:revoke <device-id>  撤销设备登记，不删除设备文件
   device:join                登记到网关 --gateway URL --code CODE --name 名称 --url 工作台URL [--share-projects]
-  device:status              查看本机登记设置（不联网、不显示令牌）
+  device:configure           保留身份修改登记参数 [--gateway URL] [--url 工作台URL] [--name 名称] [--enabled true|false]
+  device:status              查看本机登记设置（不显示令牌；可选 --probe 探测网关连通性）
   device:heartbeat           立即报告本机在线状态及已授权的项目摘要
   device:share               设置项目索引共享 --enabled true|false
+  device:daemon <op>         管理本机 macOS LaunchAgent（install|uninstall|status [--host HOST --port PORT]）
   device:leave               退出网关；--force 仅在无法连接时清除本机登记
 
 Gateway options:
